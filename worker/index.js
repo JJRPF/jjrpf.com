@@ -9,6 +9,11 @@
 // "Authorization: Bearer <STATUS_TOKEN>", a Worker secret. A message can also be
 // edited by hand in the Cloudflare dashboard (KV namespace jjrpf-com-status,
 // keys s2r-message and gpu-message); that just has no timestamp.
+//
+// /S2R/worklog and everything under it is the S2R work log viewer, for people
+// and agents (worker/worklog.js).
+
+import { BASE as WORKLOG, handleWorklog } from './worklog.js';
 
 // API path -> KV key
 const MESSAGES = new Map([
@@ -83,6 +88,7 @@ export default {
       url.pathname = '/' + [canon, ...rest].join('/');
       return Response.redirect(url.toString(), 301);
     }
+    if (url.pathname === WORKLOG || url.pathname.startsWith(WORKLOG + '/')) return handleWorklog(request);
     return env.ASSETS.fetch(request);
   },
 };
