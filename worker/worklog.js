@@ -678,7 +678,35 @@ const CSS = `
   footer { margin-top: 4rem; padding: 2rem 0 3rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.95rem; }
   footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
   footer nav { display: flex; gap: 1.25rem; flex-wrap: wrap; }
-  .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.92rem; font-weight: 600; z-index: 20; }
+  /* phones: a bar that doesn't eat the screen, a share sheet from the bottom, bigger tap targets */
+  @media (max-width: 40rem) {
+    .wrap { padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right)); }
+    html { scroll-padding-top: 1rem; }
+    .bar { position: static; }
+    .bar form { gap: 0.5rem; padding: 0.75rem 0; }
+    .bar input[type=search] { order: 1; flex: 1 1 10rem; font-size: 1rem; }
+    .bar .btn.go { order: 2; }
+    .bar select { order: 3; flex: 1 1 7rem; max-width: none; min-width: 0; font-size: 1rem; }
+    .bar .share { order: 4; }
+    .share { position: static; }
+    .share-panel { position: fixed; left: 0.5rem; right: 0.5rem; top: auto; bottom: calc(0.5rem + env(safe-area-inset-bottom)); width: auto; border-radius: 10px; border-left: 1px solid var(--line); border-top: 4px solid var(--blaze); box-shadow: 0 -6px 30px rgba(0,0,0,0.25); max-height: 80vh; overflow-y: auto; }
+    .share-panel .row .btn { flex: 1 1 auto; text-align: center; }
+    main { padding-top: 0.75rem; }
+    details.entry > summary { padding: 0.85rem 0; }
+    details.entry > summary time { font-size: 0.82rem; }
+    .entry-body { padding-bottom: 1.25rem; font-size: 0.98rem; }
+    .md ul, .md ol { padding-left: 1.1rem; }
+    .acts { gap: 0.5rem; }
+    .acts .btn { flex: 1 1 calc(50% - 0.5rem); text-align: center; }
+    .pager { flex-wrap: wrap; }
+    .pager > span { order: -1; flex-basis: 100%; text-align: center; }
+    .pager > span:empty { display: none; }
+    .pager .btn { flex: 1 1 0; text-align: center; }
+    .meta, .where { font-size: 0.9rem; }
+    footer { margin-top: 2.5rem; padding-bottom: calc(2rem + env(safe-area-inset-bottom)); }
+  }
+  @media (pointer: coarse) { .btn, .btn.small { min-height: 2.75rem; padding-top: 0.55rem; padding-bottom: 0.55rem; } .bar select, .bar input[type=search] { min-height: 2.75rem; } }
+  .toast { position: fixed; left: 50%; bottom: calc(1.5rem + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.92rem; font-weight: 600; z-index: 20; }
 `;
 
 // The topo map from / and /S2R/, a neighbouring patch.

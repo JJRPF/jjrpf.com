@@ -238,19 +238,6 @@
   .stats div b { font-size: 1.35rem; font-weight: 800; display: block; line-height: 1.2; }
   .stats div span { color: var(--muted); font-size: 0.88rem; }
 
-  .search { display: flex; gap: 0.75rem; align-items: center; margin: 0.5rem 0 1rem; flex-wrap: wrap; }
-  .search input { flex: 1 1 14rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0.55rem 0.75rem; }
-  .search input::placeholder { color: var(--muted); }
-  .search .count { color: var(--muted); font-size: 0.9rem; }
-  .log { border-top: 1px solid var(--line); }
-  details.entry { border-bottom: 1px solid var(--line); }
-  details.entry > summary { cursor: pointer; list-style: none; padding: 0.75rem 0; display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem; }
-  details.entry > summary::-webkit-details-marker { display: none; }
-  details.entry > summary time { color: var(--muted); font-size: 0.88rem; padding-top: 0.1rem; }
-  details.entry > summary span { font-weight: 600; }
-  details.entry[open] > summary span { color: var(--moss); }
-  .entry-body { padding: 0 0 1.25rem 7.5rem; font-size: 0.95rem; }
-  @media (max-width: 34rem) { details.entry > summary { grid-template-columns: 1fr; gap: 0; } .entry-body { padding-left: 0; } }
   .md p { margin: 0 0 0.75rem; }
   .md ul { margin: 0 0 0.75rem; padding-left: 1.2rem; }
   .md li { margin-bottom: 0.35rem; }
@@ -259,6 +246,11 @@
   .md pre code { background: none; padding: 0; }
   .md .tbl table { min-width: 30rem; font-size: 0.88rem; }
   .md .tbl td:first-child { white-space: normal; }
+  .log-latest { margin-top: 0.5rem; }
+  .log-latest .meta { color: var(--muted); font-size: 0.9rem; margin: 0 0 0.3rem; }
+  .log-latest h3 { font-size: 1.15rem; margin-bottom: 0.6rem; }
+  .log-latest .body { font-size: 0.95rem; overflow-wrap: anywhere; }
+  a.more-btn { display: inline-block; text-decoration: none; }
   .more-btn { appearance: none; font: inherit; font-weight: 700; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0.55rem 1rem; margin-top: 1rem; cursor: pointer; }
   .more-btn:hover { border-color: var(--moss); }
 
@@ -420,13 +412,9 @@
 
     <section class="wrap wide" id="worklog-section">
       <h2>Work log</h2>
-      <p class="lede">Every run on the machine and what it showed, read live from <code>docs/worklog.md</code>. Newest first. <a href="/S2R/worklog">Open the full work log</a>, with permalinks and a way to hand entries to an agent.</p>
-      <div class="search">
-        <input type="search" id="q" placeholder="Search the log, e.g. PMP, slpa, image 31" aria-label="Search the work log">
-        <span class="count" id="q-count"></span>
-      </div>
-      <div class="log" id="log"></div>
-      <button class="more-btn" id="log-more" hidden>Show all entries</button>
+      <p class="lede">Every run on the machine and what it showed, read live from <code>docs/worklog.md</code>. Here is the newest entry. <a href="/S2R/worklog">The full work log</a> has search, permalinks and a way to hand entries to an agent.</p>
+      <div class="log-latest" id="log-latest"><p class="note">Loading the newest entry…</p></div>
+      <a class="more-btn" href="/S2R/worklog" id="log-open">Open the full work log</a>
     </section>
 
     <section class="wrap wide">
@@ -517,29 +505,7 @@
     return out;
   }
 
-  /* ---------- work log parsing ---------- */
-  function parseLog(md) {
-    const lines = md.split('\n');
-    const entries = [];
-    let cur = null, lastDate = '';
-    for (const line of lines) {
-      const h = /^## (.+)$/.exec(line);
-      if (h) {
-        const head = h[1].trim();
-        const dm = /(\d{4}-\d{2}-\d{2})/.exec(head);
-        if (dm) lastDate = dm[1];
-        let title = head
-          .replace(/^\d{4}-\d{2}-\d{2}(?:\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?)?(?:\s+night)?\s*(?:[:—–-]\s*)?/, '')
-          .trim();
-        if (!title) title = 'Notes';
-        title = title.charAt(0).toUpperCase() + title.slice(1);
-        cur = { date: dm ? dm[1] : lastDate, title, head, lines: [] };
-        entries.push(cur);
-      } else if (cur) cur.lines.push(line);
-    }
-    entries.forEach(e => { e.body = e.lines.join('\n').trim(); e.text = (e.head + ' ' + e.body).toLowerCase(); delete e.lines; });
-    return entries.filter(e => e.body || e.title);
-  }
+  /* ---------- work log Markdown ---------- */
   function renderMd(md) {
     const lines = md.split('\n');
     let html = '', i = 0;
@@ -731,42 +697,20 @@
     $('credits-section').hidden = !(S.credits && S.credits.length);
   }
 
-  function renderLatest(entries) {
-    if (!entries || !entries.length) {
-      $('latest').innerHTML = `<p class="error">The work log couldn’t be loaded from GitHub. <a href="${GH}/blob/main/docs/worklog.md">Read it on GitHub</a>.</p>`;
+  function renderLatest(data) {
+    const e = data && data.entries && data.entries[0];
+    if (!e) {
+      const err = `<p class="error">The work log couldn’t be loaded right now. <a href="/S2R/worklog">Open the work log</a> or <a href="${GH}/blob/main/docs/worklog.md">read it on GitHub</a>.</p>`;
+      $('latest').innerHTML = err; $('log-latest').innerHTML = err;
       return;
     }
-    const e = entries[entries.length - 1];
+    const link = `/S2R/worklog/${e.n}`;
+    const when = [fmtDate(e.date), e.time].filter(Boolean).join(', ');
     const firstBlock = e.body.split(/\n\s*\n/)[0];
-    $('latest').innerHTML = `<div class="latest"><p class="when">${fmtDate(e.date)}</p><h3>${inline(e.title)}</h3><div class="body md">${renderMd(firstBlock)}</div>
-      <p class="note"><a href="#advanced" data-goto="worklog-section">Read the whole log</a></p></div>`;
-  }
-
-  let logEntries = [], logShowAll = false;
-  function renderLog() {
-    const box = $('log');
-    if (!logEntries.length) {
-      box.innerHTML = `<p class="error">The work log couldn’t be loaded from GitHub. <a href="${GH}/blob/main/docs/worklog.md">Read it on GitHub</a>.</p>`;
-      $('q').disabled = true; return;
-    }
-    const q = $('q').value.trim().toLowerCase();
-    const terms = q.split(/\s+/).filter(Boolean);
-    const list = logEntries.slice().reverse().filter(e => terms.every(t => e.text.includes(t)));
-    const shown = (q || logShowAll) ? list : list.slice(0, 15);
-    $('q-count').textContent = q ? `${list.length} of ${logEntries.length} entries` : `${logEntries.length} entries`;
-    box.innerHTML = shown.map((e, i) => `
-      <details class="entry" data-i="${logEntries.indexOf(e)}"${q && i < 3 ? ' open' : ''}>
-        <summary><time>${fmtDate(e.date) || '—'}</time><span>${inline(e.title)}</span></summary>
-        <div class="entry-body md"></div>
-      </details>`).join('') || '<p class="note" style="padding:1rem 0">No entries match. Try a shorter word.</p>';
-    box.querySelectorAll('details.entry').forEach(d => {
-      const fill = () => { const b = d.querySelector('.entry-body'); if (!b.dataset.done) { b.innerHTML = renderMd(logEntries[+d.dataset.i].body); b.dataset.done = 1; } };
-      if (d.open) fill();
-      d.addEventListener('toggle', () => { if (d.open) fill(); });
-    });
-    const btn = $('log-more');
-    btn.hidden = !!q || logShowAll || list.length <= 15;
-    btn.textContent = `Show all ${list.length} entries`;
+    $('latest').innerHTML = `<div class="latest"><p class="when">${when}</p><h3><a href="${link}">${inline(e.title)}</a></h3><div class="body md">${renderMd(firstBlock)}</div>
+      <p class="note"><a href="/S2R/worklog">Read the whole log</a></p></div>`;
+    $('log-latest').innerHTML = `<p class="meta">#${e.n} of ${data.total}${when ? ' · ' + when : ''}</p><h3><a href="${link}">${inline(e.title)}</a></h3><div class="body md">${renderMd(e.body)}</div>`;
+    $('log-open').textContent = `Open the full work log (${data.total} entries)`;
   }
 
   function renderCommits(list) {
@@ -824,8 +768,6 @@
     if (!a) return;
     e.preventDefault(); history.replaceState(null, '', '#advanced'); show('advanced', a.dataset.goto);
   });
-  $('q').addEventListener('input', renderLog);
-  $('log-more').addEventListener('click', () => { logShowAll = true; renderLog(); });
 
   /* ---------- the short status message (Cloudflare KV, no rebuild) ---------- */
   async function loadMessage() {
@@ -853,7 +795,7 @@
   Promise.allSettled([
     cached('status-json', RAW + 'docs/s2r-status.json', 'json'),
     cached('status-md', RAW + 'docs/status.md', 'text'),
-    cached('worklog', RAW + 'docs/worklog.md', 'text'),
+    cached('worklog-latest', '/S2R/worklog/latest.json?n=1', 'json'),
     commits()
   ]).then(([js, smd, wl, cm]) => {
     const S = js.status === 'fulfilled' && js.value && js.value.phases ? js.value : snapshot;
@@ -864,9 +806,7 @@
     }
     renderStatus(S, overall);
 
-    logEntries = wl.status === 'fulfilled' ? parseLog(wl.value) : [];
-    renderLatest(logEntries);
-    renderLog();
+    renderLatest(wl.status === 'fulfilled' ? wl.value : null);
 
     const last = renderCommits(cm.status === 'fulfilled' ? cm.value : null);
     const anyLive = js.status === 'fulfilled' || smd.status === 'fulfilled' || wl.status === 'fulfilled' || cm.status === 'fulfilled';

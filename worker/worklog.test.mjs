@@ -99,6 +99,7 @@ test('curl at the base gets help and the newest entries; a browser gets the page
   assert.match(b.type, /text\/html/);
   assert.match(b.body, /<h1>Work log<\/h1>/);
   assert.match(b.body, /Share with your agent/);
+  assert.match(b.body, /@media \(max-width: 40rem\)/);
   assert.match(b.body, /data-copy-url="https:\/\/jjrpf.com\/S2R\/worklog\/latest\?n=5"/);
   const c = await get('/S2R/worklog/llms.txt', { accept: 'text/html' });
   assert.match(c.body, /^# S2R work log, for agents/);
