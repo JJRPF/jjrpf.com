@@ -9,7 +9,7 @@
     "directory": ".",
     "binding": "ASSETS"
   },
-  // Holds the short status messages on /S2R/ and /GPU/ (keys: s2r-message, gpu-message).
+  // Holds the short status messages on /S2R/, /GPU/ and /AOP/ (keys: s2r-message, gpu-message, aop-message).
   "kv_namespaces": [
     { "binding": "STATUS", "id": "8d2e3757582940dba3f82cd7444f41ed" }
   ],
