@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Always-On Processor on the M2 Pro | Justin Pfister</title>
+<meta name="description" content="Using the M2 Pro\'s Always-On Processor as the Linux voice-trigger path for Omarchy Voice and other assistants, on Aurora Silicon.">
+<meta property="og:title" content="The Always-On Processor on the M2 Pro">
+<meta property="og:description" content="Using the M2 Pro\'s Always-On Processor as the Linux voice-trigger path.">
+<link rel="canonical" href="https://jjrpf.com/AOP/">
+<meta property="og:url" content="https://jjrpf.com/AOP/">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='4' width='10' height='24' rx='1.5' fill='%23F2C12E'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #EEF1EC;
+    --surface: #E2E7E0;
+    --ink: #17201C;
+    --muted: #56625B;
+    --line: #C3CCC3;
+    --moss: #2E5E45;
+    --blaze: #F2C12E;
+    --contour: #9DB0A2;
+    --rust: #A8522F;
+    --track: #D3DAD2;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141A17; --surface: #1C2420; --ink: #E4EAE3; --muted: #97A49B;
+      --line: #2F3A34; --moss: #8FC4A3; --blaze: #E8B828; --contour: #33443A;
+      --rust: #DB8A68; --track: #26302B;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141A17; --surface: #1C2420; --ink: #E4EAE3; --muted: #97A49B;
+    --line: #2F3A34; --moss: #8FC4A3; --blaze: #E8B828; --contour: #33443A;
+    --rust: #DB8A68; --track: #26302B;
+    color-scheme: dark;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 4rem); }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    font-optical-sizing: auto;
+    font-size: 1.0625rem;
+    line-height: 1.6;
+  }
+  a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 0.2em; text-decoration-thickness: 1.5px; }
+  a:hover { text-decoration-color: var(--moss); }
+  a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--moss); outline-offset: 3px; border-radius: 2px; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.86em; background: var(--surface); padding: 0.1em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .wrap { max-width: 44rem; margin: 0 auto; padding-inline: 1.5rem; }
+  .wide { max-width: 56rem; }
+
+  /* Hero: same topo map as the home page, with the route drawn across it */
+  .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+  .topo {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    color: var(--contour);
+    -webkit-mask-image: linear-gradient(100deg, transparent 18%, #000 70%);
+            mask-image: linear-gradient(100deg, transparent 18%, #000 70%);
+    pointer-events: none;
+  }
+  .topo path { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .topo path.index { stroke-width: 1.8; }
+  .hero .wrap { position: relative; padding-top: clamp(1.5rem, 4vw, 2rem); padding-bottom: clamp(1.5rem, 5vw, 2.5rem); }
+  .home { display: inline-block; color: var(--muted); font-size: 0.95rem; text-decoration: none; margin-bottom: clamp(2.5rem, 9vw, 5rem); }
+  .home:hover { color: var(--ink); }
+  h1 {
+    font-size: clamp(2.5rem, 9vw, 4.75rem);
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.035em;
+    margin: 0 0 1.4rem;
+  }
+  .intro { font-size: 1.25rem; line-height: 1.5; max-width: 34rem; margin: 0 0 1.5rem; }
+  .where { color: var(--muted); font-size: 0.95rem; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; }
+  .live::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--contour); margin-right: 0.45rem; vertical-align: 0.08em; }
+  .live[data-on="1"]::before { background: var(--moss); }
+  .msg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; margin: 1.5rem 0 0; padding: 0.7rem 1rem; max-width: 40rem; background: var(--surface); border-left: 4px solid var(--blaze); border-radius: 0 6px 6px 0; }
+  .msg[hidden] { display: none; }
+  .msg b { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .msg span { font-size: 1.05rem; font-weight: 500; }
+  .msg time { color: var(--muted); font-size: 0.85rem; }
+
+  /* The route */
+  .route { position: relative; margin-top: clamp(2.5rem, 7vw, 3.5rem); }
+  .route-canvas { position: relative; height: clamp(7rem, 22vw, 10rem); }
+  .route-canvas svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .route .ground { fill: var(--surface); opacity: 0.85; }
+  .route .ahead { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .route .done { fill: none; stroke: var(--moss); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .route .tick { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .marker { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+  .marker b { font-size: clamp(1.6rem, 5vw, 2.25rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1; margin-bottom: 0.4rem; background: var(--bg); padding: 0.1rem 0.35rem; border-radius: 4px; }
+  .marker i { display: block; width: 0.7rem; height: 1.6rem; background: var(--blaze); border-radius: 2px; margin-bottom: 0.25rem; box-shadow: 0 0 0 3px var(--bg); }
+  .stops { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 0.6rem; font-size: 0.85rem; color: var(--muted); }
+  .stops span { padding-right: 0.4rem; line-height: 1.3; }
+  .stops span b { display: block; color: var(--ink); font-weight: 700; }
+  .stops span[data-state="active"] b { color: var(--moss); }
+  @media (max-width: 40rem) { .stops em { display: none; } }
+  .stops em { font-style: normal; }
+
+  /* View switch */
+  .switch { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px); }
+  .switch .wrap { display: flex; gap: 1.5rem; align-items: center; }
+  .switch button {
+    appearance: none; background: none; border: 0; color: var(--muted); font: inherit; font-weight: 700;
+    padding: 0.85rem 0 0.75rem; border-bottom: 3px solid transparent; cursor: pointer; margin-bottom: -1px;
+  }
+  .switch button:hover { color: var(--ink); }
+  .switch button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--blaze); }
+  .switch .stamp { margin-left: auto; color: var(--muted); font-size: 0.85rem; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+  section { padding: 3.25rem 0 0.25rem; }
+  h2 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.015em; margin: 0 0 0.5rem; }
+  h2 + .lede { color: var(--muted); margin: 0 0 1.5rem; max-width: 36rem; }
+  h3 { font-size: 1.1rem; font-weight: 700; margin: 0 0 0.25rem; letter-spacing: -0.005em; }
+  .muted { color: var(--muted); }
+  .note { color: var(--muted); font-size: 0.9rem; }
+
+  /* Phase rows */
+  .phases { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .phases > li { display: grid; grid-template-columns: 2rem 1fr 9.5rem; gap: 0.25rem 1rem; padding: 1.1rem 0; border-bottom: 1px solid var(--line); align-items: start; }
+  .phases .num { font-weight: 800; font-size: 1.35rem; line-height: 1.2; color: var(--muted); }
+  .phases li[data-state="active"] .num { color: var(--moss); }
+  .phases p { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.97rem; }
+  .meter { padding-top: 0.35rem; }
+  .meter .bar { height: 0.5rem; background: var(--track); border-radius: 999px; overflow: hidden; }
+  .meter .bar span { display: block; height: 100%; background: var(--moss); border-radius: 999px; }
+  .meter[data-state="active"] .bar span { background: var(--blaze); }
+  .meter[data-state="replaced"] .bar span { background: var(--muted); opacity: 0.55; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 0.3rem; gap: 0.5rem; }
+  .meter .lbl b { color: var(--ink); font-weight: 700; }
+  @media (max-width: 34rem) {
+    .phases > li { grid-template-columns: 2rem 1fr; }
+    .meter { grid-column: 2; }
+  }
+
+  /* The gap */
+  .gap { display: grid; gap: 1.1rem; margin-top: 0.5rem; }
+  .gap .row { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.25rem 1rem; align-items: center; }
+  .gap .who { font-weight: 700; }
+  .gap .track { position: relative; height: 2.1rem; background: var(--track); border-radius: 4px; }
+  .gap .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--rust); }
+  .gap .row.mac .fill { background: var(--moss); }
+  .gap .val { position: absolute; left: 0.6rem; top: 50%; transform: translateY(-50%); font-weight: 800; color: var(--bg); font-size: 1rem; }
+  .gap .row.mac .val { left: calc(var(--w) + 0.6rem); color: var(--ink); }
+  .gap .sub { grid-column: 2; color: var(--muted); font-size: 0.9rem; margin-top: -0.1rem; }
+  @media (max-width: 34rem) { .gap .row { grid-template-columns: 1fr; } .gap .sub { grid-column: 1; } }
+
+  /* Simple lists of results */
+  .results { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .results li { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1.25rem; padding: 0.85rem 0; border-bottom: 1px solid var(--line); }
+  .results .amt { font-weight: 800; white-space: nowrap; text-align: right; }
+  .results .det { grid-column: 1 / -1; color: var(--muted); font-size: 0.93rem; }
+
+  /* Bench feed */
+  .latest { border-left: 0.7rem solid var(--blaze); padding: 0.1rem 0 0.1rem 1.1rem; margin: 0.5rem 0 2rem; }
+  .latest .when { color: var(--muted); font-size: 0.9rem; margin: 0 0 0.2rem; }
+  .latest h3 { font-size: 1.2rem; margin-bottom: 0.5rem; }
+  .latest .body { font-size: 0.97rem; }
+  .commits { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .commits li { display: grid; grid-template-columns: 1fr auto; gap: 1rem; padding: 0.65rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
+  .commits a { text-decoration: none; }
+  .commits a:hover { text-decoration: underline; text-decoration-color: var(--moss); }
+  .commits time { color: var(--muted); white-space: nowrap; font-size: 0.88rem; }
+
+  /* Advanced view */
+  .tbl { overflow-x: auto; border-top: 1px solid var(--line); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.93rem; min-width: 36rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid var(--line); }
+  th { font-weight: 700; color: var(--muted); font-size: 0.85rem; }
+  td:first-child { font-weight: 700; white-space: nowrap; }
+  .state { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-weight: 600; }
+  .state::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 2px; background: var(--contour); flex: none; }
+  .state[data-s="works"]::before, .state[data-s="pass"]::before, .state[data-s="done"]::before { background: var(--moss); }
+  .state[data-s="tested"]::before, .state[data-s="partial"]::before, .state[data-s="running"]::before, .state[data-s="active"]::before { background: var(--blaze); }
+  .state[data-s="fail"]::before { background: var(--rust); }
+  .state[data-s="open"]::before, .state[data-s="info"]::before, .state[data-s="todo"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+  .phase-detail { border-top: 1px solid var(--line); }
+  details.pd { border-bottom: 1px solid var(--line); }
+  details.pd > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 2rem 1fr auto; gap: 1rem; padding: 1rem 0; align-items: baseline; }
+  details.pd > summary::-webkit-details-marker { display: none; }
+  details.pd > summary .num { font-weight: 800; font-size: 1.2rem; color: var(--muted); }
+  details.pd > summary .pct { color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+  details.pd > summary h3::after { content: " +"; color: var(--muted); font-weight: 500; }
+  details.pd[open] > summary h3::after { content: " −"; }
+  .pd-body { padding: 0 0 1.25rem 3rem; }
+  .pd-body p { margin: 0 0 0.9rem; }
+  .pd-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .pd-cols h4 { margin: 0 0 0.3rem; font-size: 0.95rem; }
+  .pd-cols ul { margin: 0; padding-left: 1.1rem; font-size: 0.95rem; }
+  .pd-cols li { margin-bottom: 0.3rem; }
+  .gate { margin-top: 1rem; font-size: 0.93rem; }
+  .gate b { color: var(--moss); }
+  @media (max-width: 38rem) { .pd-cols { grid-template-columns: 1fr; } .pd-body { padding-left: 0; } }
+
+  .images { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .images li { display: grid; grid-template-columns: 3.25rem 1fr 7rem; gap: 0.1rem 1rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
+  .images .n { font-weight: 800; color: var(--muted); }
+  .images .res { color: var(--muted); font-size: 0.9rem; }
+  .images .state { font-size: 0.85rem; justify-self: end; }
+  .images li[data-o="running"] .state::before { animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { .images li[data-o="running"] .state::before { animation: none; } }
+  @media (max-width: 34rem) { .images li { grid-template-columns: 3rem 1fr; } .images .state { grid-column: 2; justify-self: start; } }
+
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; border-top: 1px solid var(--line); }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: 0 1rem; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+  .steps li::before { content: counter(s); font-weight: 800; color: var(--muted); }
+  .steps .lx { grid-column: 2; color: var(--muted); font-size: 0.92rem; }
+
+  .findings { display: grid; gap: 1.4rem; }
+  .findings p { margin: 0.1rem 0 0; color: var(--muted); font-size: 0.97rem; }
+  .plain { margin: 0; padding-left: 1.2rem; }
+  .plain li { margin-bottom: 0.45rem; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; }
+  @media (max-width: 40rem) { .two { grid-template-columns: 1fr; gap: 0; } }
+
+  .activity { display: flex; align-items: flex-end; gap: 2px; height: 6rem; border-bottom: 1px solid var(--line); margin-top: 0.75rem; }
+  .activity span { flex: 1; background: var(--moss); border-radius: 2px 2px 0 0; min-height: 0; }
+  .activity span[data-z="1"] { background: var(--track); height: 2px !important; }
+  .activity-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.82rem; margin-top: 0.35rem; }
+  .stats { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; margin: 1rem 0 0; }
+  .stats div b { font-size: 1.35rem; font-weight: 800; display: block; line-height: 1.2; }
+  .stats div span { color: var(--muted); font-size: 0.88rem; }
+
+  .search { display: flex; gap: 0.75rem; align-items: center; margin: 0.5rem 0 1rem; flex-wrap: wrap; }
+  .search input { flex: 1 1 14rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0.55rem 0.75rem; }
+  .search input::placeholder { color: var(--muted); }
+  .search .count { color: var(--muted); font-size: 0.9rem; }
+  .log { border-top: 1px solid var(--line); }
+  details.entry { border-bottom: 1px solid var(--line); }
+  details.entry > summary { cursor: pointer; list-style: none; padding: 0.75rem 0; display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem; }
+  details.entry > summary::-webkit-details-marker { display: none; }
+  details.entry > summary time { color: var(--muted); font-size: 0.88rem; padding-top: 0.1rem; }
+  details.entry > summary span { font-weight: 600; }
+  details.entry[open] > summary span { color: var(--moss); }
+  .entry-body { padding: 0 0 1.25rem 7.5rem; font-size: 0.95rem; }
+  @media (max-width: 34rem) { details.entry > summary { grid-template-columns: 1fr; gap: 0; } .entry-body { padding-left: 0; } }
+  .md p { margin: 0 0 0.75rem; }
+  .md ul { margin: 0 0 0.75rem; padding-left: 1.2rem; }
+  .md li { margin-bottom: 0.35rem; }
+  .md h4 { margin: 1rem 0 0.4rem; font-size: 1rem; }
+  .md pre { background: var(--surface); padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+  .md pre code { background: none; padding: 0; }
+  .md .tbl table { min-width: 30rem; font-size: 0.88rem; }
+  .md .tbl td:first-child { white-space: normal; }
+  .more-btn { appearance: none; font: inherit; font-weight: 700; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0.55rem 1rem; margin-top: 1rem; cursor: pointer; }
+  .more-btn:hover { border-color: var(--moss); }
+
+  .docs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .docs li { display: grid; grid-template-columns: 12rem 1fr; gap: 0.2rem 1.5rem; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+  .docs a { font-weight: 600; }
+  .docs span { color: var(--muted); }
+  @media (max-width: 34rem) { .docs li { grid-template-columns: 1fr; } }
+
+  .error { border-left: 3px solid var(--rust); padding: 0.4rem 0 0.4rem 0.9rem; color: var(--muted); font-size: 0.95rem; }
+
+  [hidden] { display: none !important; }
+
+  footer { margin-top: 4rem; padding: 2rem 0 3rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.95rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+  footer nav { display: flex; gap: 1.25rem; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <svg class="topo" aria-hidden="true"></svg>
+  <div class="wrap wide">
+    <a class="home" href="/">Justin Pfister</a>
+    <h1>The Always-On Processor<br>on the M2 Pro</h1>
+    <p class="intro">Waking Linux by voice from the chip that listens while the rest of the Mac sleeps. The goal is the native Siri path, through the AOP, for Omarchy Voice and other assistants.</p>
+    <p class="where">
+      <span><code>T6020</code> <code>J414s</code> on Aurora Silicon</span>
+      <a href="https://github.com/JJRPF/Aurora-AOP">Aurora-AOP on GitHub</a>
+      <span class="live" id="live">Snapshot</span>
+    </p>
+    <p class="msg" id="msg" role="status" hidden><b>Right now</b><span id="msg-text"></span><time id="msg-time"></time></p>
+
+    <div class="route" aria-label="Progress along the seven phases of the plan">
+      <div class="route-canvas">
+        <svg id="route" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="marker" id="marker"><b id="overall">10%</b><i></i></div>
+      </div>
+      <div class="stops" id="stops"></div>
+    </div>
+  </div>
+</header>
+
+<nav class="switch" aria-label="View">
+  <div class="wrap wide" role="tablist">
+    <button role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Overview</button>
+    <button role="tab" id="tab-advanced" aria-controls="advanced" aria-selected="false">Advanced</button>
+    <span class="stamp" id="stamp"></span>
+  </div>
+</nav>
+
+<main>
+  <!-- OVERVIEW -->
+  <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
+    <section class="wrap wide">
+      <h2>Where it stands</h2>
+      <p class="lede" id="overall-note">Rough completion for each phase of the plan. The overall figure is a risk-weighted guess, not a sum.</p>
+      <ol class="phases" id="phases"></ol>
+    </section>
+
+    <section class="wrap wide">
+      <h2>How a wake word works</h2>
+      <p class="lede">Apple's design, and what Linux has of each step on this machine.</p>
+      <ol class="steps" id="macos-short"></ol>
+      <div class="gap" id="gap" hidden></div>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Already confirmed on the machine</h2>
+      <p class="lede">Read from the running Mac and the driver source. Nothing has been loaded, written or rebooted.</p>
+      <ul class="results" id="awake-short"></ul>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Latest from the bench</h2>
+      <div id="latest"></div>
+      <h3>Recent commits</h3>
+      <ul class="commits" id="commits-short"></ul>
+    </section>
+
+    <section class="wrap wide" id="credits-section">
+      <h2>Credits</h2>
+      <p class="lede">This work stands on other people's code, notes and answers. Where their code is used, it keeps their authorship.</p>
+      <ul class="results" id="credits"></ul>
+    </section>
+  </div>
+
+  <!-- ADVANCED -->
+  <div id="advanced" role="tabpanel" aria-labelledby="tab-advanced" hidden>
+    <section class="wrap wide">
+      <h2>The pieces of the voice path</h2>
+      <p class="lede">From the microphones to the assistant, and where Linux stands on each.</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Piece</th><th>State</th><th>What is known</th><th>Next</th></tr></thead>
+        <tbody id="pieces"></tbody>
+      </table></div>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Phase by phase</h2>
+      <p class="lede">What each phase has done, what is next, and the gate it must pass before the next one starts.</p>
+      <div class="phase-detail" id="phase-detail"></div>
+    </section>
+
+    <section class="wrap wide">
+      <h2>First tests</h2>
+      <p class="lede">The tests that are written, in order. None has been run yet.</p>
+      <ul class="images" id="images"></ul>
+    </section>
+
+    <section class="wrap wide">
+      <h2>How Siri hears you</h2>
+      <p class="lede">The path from the microphone to the assistant, from Apple's paper and the AOP firmware log, and what Linux has of each step.</p>
+      <ol class="steps" id="macos"></ol>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Findings</h2>
+      <p class="lede">The results the plan is built on.</p>
+      <div class="findings" id="findings"></div>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Measurements</h2>
+      <div class="two">
+        <div>
+          <h3>Confirmed</h3>
+          <ul class="results" id="awake"></ul>
+        </div>
+        <div>
+          <h3>Not measured yet</h3>
+          <ul class="results" id="sleep"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap wide">
+      <div class="two">
+        <div>
+          <h2>Rules learned the hard way</h2>
+          <ul class="plain" id="rules"></ul>
+        </div>
+        <div>
+          <h2>Still unknown</h2>
+          <ul class="plain" id="unknowns"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Sent upstream</h2>
+      <ul class="results" id="upstream"></ul>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Activity</h2>
+      <p class="lede">Commits per day to the repo.</p>
+      <div id="activity-wrap"></div>
+    </section>
+
+    <section class="wrap wide" id="worklog-section">
+      <h2>Work log</h2>
+      <p class="lede">Every run and note, read live from <code>docs/worklog.md</code>. Newest first.</p>
+      <div class="search">
+        <input type="search" id="q" placeholder="Search the log, e.g. lpai, trigger, Omarchy" aria-label="Search the work log">
+        <span class="count" id="q-count"></span>
+      </div>
+      <div class="log" id="log"></div>
+      <button class="more-btn" id="log-more" hidden>Show all entries</button>
+    </section>
+
+    <section class="wrap wide">
+      <h2>Read further</h2>
+      <ul class="docs">
+        <li><a href="https://github.com/JJRPF/Aurora-AOP/blob/main/docs/status.md">Status</a><span>Where everything stands, in one page</span></li>
+        <li><a href="https://github.com/JJRPF/Aurora-AOP/blob/main/docs/aop-research.md">AOP research write-up</a><span>Findings, unknowns and the first tests</span></li>
+        <li><a href="https://github.com/JJRPF/Aurora-AOP/blob/main/docs/omarchy-voice.md">Omarchy Voice</a><span>How the assistant starts and where a wake daemon hooks in</span></li>
+        <li><a href="https://github.com/JJRPF/Aurora-AOP/blob/main/docs/resources/hey-siri.md">Hey Siri paper notes</a><span>Apple's two-pass voice trigger, paraphrased</span></li>
+        <li><a href="https://github.com/JJRPF/Aurora-AOP/tree/main/data">Raw data</a><span>The driver and Omarchy Voice sources behind the findings</span></li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap wide">
+    <span>Justin Pfister, New Hampshire</span>
+    <nav><a href="/">Home</a><a href="https://github.com/JJRPF">GitHub</a></nav>
+  </div>
+</footer>
+
+<script type="application/json" id="snapshot">{
+  "schema": 1,
+  "updated": "2026-12-05T21:00:00-05:00",
+  "overall": 10,
+  "overall_note": "Rough guess with a wide error bar, set by hand. Phase 0 (survey) is done; nothing past it has been run on the machine yet. Phases 3 and 4 are open research and could turn out to be blocked by the firmware.",
+  "machine": "14-inch MacBook Pro, M2 Pro (`T6020`, `apple,j414s`), Aurora Silicon Linux (not Asahi), kernel 7.3.0-port+",
+  "goal": {
+    "linux_w": 0,
+    "macos_w": 0,
+    "linux_night": "",
+    "macos_night": ""
+  },
+  "phases": [
+    {
+      "id": 0,
+      "trail": "Survey",
+      "name": "What is already there",
+      "short": "The AOP on this machine and in the driver source",
+      "state": "done",
+      "pct": 100,
+      "summary": "Read-only survey of the running J414s and of the AOP driver sources. No module was loaded, written or rebooted.",
+      "done": [
+        "The AOP stack is up: `aop`, `snd_soc_aop`, `aop_als`, `aop_las` loaded, `2a6c00000.aop` has `audio`, `als`, `las`, `accel`, `gyro` children",
+        "ALSA card 0 has two capture PCMs: `hpai` (High-Quality Microphone) and `lpai` (Low-Power Microphone)",
+        "The firmware's boot log shows `VoiceTrig ready!! <AppleAOPVoiceTriggerController v240.2` (Nov 10 boot)",
+        "The driver attaches `lpai` and sends it a channel config with `voice_trigger_channel: 1`",
+        "Apple's Hey Siri paper read and summarised; Omarchy Voice's source read"
+      ],
+      "next": [],
+      "gate": "The AOP pieces on this machine are known and written down."
+    },
+    {
+      "id": 1,
+      "trail": "Capture",
+      "name": "Low-power microphone",
+      "short": "Does `lpai` deliver audio, and in what format",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Test T1: a 5 s userspace capture from `hw:0,1` with `harness/lpai-capture/run.sh`. Written, not run: it opens the AOP audio path, so it waits for the owner's go-ahead.",
+      "done": [
+        "Harness written"
+      ],
+      "next": [
+        "Run T1 and read rate, channels, sample width and level",
+        "Repeat 3 times to separate noise floor from speech"
+      ],
+      "gate": "`lpai` gives non-silent audio at a known format."
+    },
+    {
+      "id": 2,
+      "trail": "Services",
+      "name": "Service map",
+      "short": "Which services the firmware announces",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Test T2. The driver binds only `aop-audio`, `las` and `als`; any other announced service name is dropped without a log line. A patch logs them. It is not compiled or tested, and it needs the `aop` module rebuilt and reloaded.",
+      "done": [
+        "Patch written (`patches/0001-aop-log-unhandled-epic-services.patch`)"
+      ],
+      "next": [
+        "Build the module out of tree",
+        "Reload it and read the kernel log"
+      ],
+      "gate": "The full list of announced service names, with a voice-trigger service present or ruled out."
+    },
+    {
+      "id": 3,
+      "trail": "Trigger",
+      "name": "Trigger path",
+      "short": "How a detection reaches the main processor",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Open research. What `voice_trigger_channel` selects, whether the firmware runs a detector without a host-loaded model, and how an event arrives (report, interrupt or PCM flag). The macOS side is the next lead.",
+      "done": [],
+      "next": [
+        "Look at the macOS kernelcache and the AOP audio kext for the trigger interface",
+        "Compare with Asahi's driver and upstream notes"
+      ],
+      "gate": "One documented way to get a trigger event on Linux, or a clear reason there is none."
+    },
+    {
+      "id": 4,
+      "trail": "Model",
+      "name": "Wake word",
+      "short": "What listens for the phrase",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Apple's models are proprietary and are not ours to take. Either an open model runs on the AOP stage, if the firmware allows it, or a userspace detector reads the `lpai` PCM as a fallback.",
+      "done": [],
+      "next": [
+        "Pick an open wake-word model for the fallback",
+        "Measure its false accepts and CPU cost on `lpai` audio"
+      ],
+      "gate": "A detector that fires on a chosen phrase with a measured false-accept rate."
+    },
+    {
+      "id": 5,
+      "trail": "Assistant",
+      "name": "Omarchy Voice hook",
+      "short": "Trigger starts the assistant",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Omarchy Voice has no wake word and starts muted. `omarchy-voice listen toggle` toggles listening on the running daemon, so a wake daemon only has to call it.",
+      "done": [
+        "Hook point found in the source"
+      ],
+      "next": [
+        "Run T3: `lpai` to a userspace detector to `omarchy-voice listen toggle`"
+      ],
+      "gate": "Saying the phrase starts a spoken Omarchy Voice session."
+    },
+    {
+      "id": 6,
+      "trail": "Power",
+      "name": "Low power",
+      "short": "Listening without the main processor",
+      "state": "todo",
+      "pct": 0,
+      "summary": "The point of the AOP path. Measure the cost of an armed `lpai` path awake and in s2idle, against the Aurora-DeepIdle numbers, and check it survives suspend.",
+      "done": [],
+      "next": [
+        "Measure awake and lid-closed drain with the path armed",
+        "Check wake from suspend on the trigger"
+      ],
+      "gate": "The armed path costs little and works across suspend."
+    }
+  ],
+  "pieces": [
+    {
+      "name": "AOP boot and RTKit",
+      "state": "works",
+      "known": "`apple_aop` initialises RTKit (protocol version 12) and the firmware reports `AOP IS READY` (boot log, Nov 10).",
+      "next": "None"
+    },
+    {
+      "name": "EPIC services",
+      "state": "partial",
+      "known": "The driver registers `aop-audio`, `las`, `als`; other announced services are dropped silently.",
+      "next": "Log them (T2)"
+    },
+    {
+      "name": "High-quality mic (`hpai`)",
+      "state": "works",
+      "known": "Capture PCM on card 0 device 0; PipeWire's `omarchy_asahi_mic` chain uses it.",
+      "next": "None"
+    },
+    {
+      "name": "Low-power mic (`lpai`)",
+      "state": "open",
+      "known": "Capture PCM on card 0 device 1, free. Format and content not yet read.",
+      "next": "Capture (T1)"
+    },
+    {
+      "name": "Voice-trigger channel",
+      "state": "open",
+      "known": "`voice_trigger_channel: 1` in the lpai config the driver sends (property 301). What the firmware does with it is not known.",
+      "next": "Trigger research (phase 3)"
+    },
+    {
+      "name": "Firmware trigger controller",
+      "state": "open",
+      "known": "Starts at boot: `AppleAOPVoiceTriggerController v240.2`, built Jun 30 2023 (firmware log). No Linux code talks to it by name.",
+      "next": "Find its service and messages"
+    },
+    {
+      "name": "Wake-word model",
+      "state": "open",
+      "known": "Apple's two-pass design: a small detector on the AOP, a larger checker on the main processor. Apple's models are proprietary.",
+      "next": "Open model, AOP or userspace"
+    },
+    {
+      "name": "Omarchy Voice",
+      "state": "works",
+      "known": "Runs on Omarchy; toggled by Super+Shift+V or `omarchy-voice listen toggle`. No wake word.",
+      "next": "Wake daemon calls the toggle"
+    },
+    {
+      "name": "Suspend behaviour",
+      "state": "open",
+      "known": "The ambient-light and lid-angle drivers have no suspend hooks (Aurora-DeepIdle). The mic path is untested.",
+      "next": "Phase 6"
+    }
+  ],
+  "images": [
+    {
+      "n": "T1",
+      "what": "Capture 5 s from `hw:0,1` (`lpai`) and read the format and level",
+      "result": "Written, not run: waiting for the owner's go-ahead"
+    },
+    {
+      "n": "T2",
+      "what": "Log every announced EPIC service name with a patched `aop` module",
+      "result": "Patch written, not compiled or tested; needs a module rebuild and reload"
+    },
+    {
+      "n": "T3",
+      "what": "`lpai` PCM to a userspace wake word to `omarchy-voice listen toggle`",
+      "result": "After T1"
+    },
+    {
+      "n": "T4",
+      "what": "Find the firmware trigger path on the macOS side",
+      "result": "Read-only research, not started"
+    }
+  ],
+  "macos_sleep": [
+    {
+      "step": "The microphones feed the AOP (PDM mics into the AOP's decimators)",
+      "linux": "Works: `snd_soc_aop` sets up `pdm0`, `hpai`, `lpai` and the decimators"
+    },
+    {
+      "step": "The AOP firmware starts its voice-trigger controller at boot",
+      "linux": "Starts on its own; Linux never talks to it by name"
+    },
+    {
+      "step": "A small first-pass detector on the AOP scores the mic stream; past a threshold it wakes the main processor (Apple's paper)",
+      "linux": "Unknown: no model loaded, no trigger event read"
+    },
+    {
+      "step": "The main processor runs a larger second-pass network on the audio before Siri starts",
+      "linux": "Not applicable yet; a userspace checker would replace it"
+    },
+    {
+      "step": "The assistant starts and speaks",
+      "linux": "Omarchy Voice, via `omarchy-voice listen toggle`"
+    }
+  ],
+  "awake": [
+    {
+      "change": "AOP stack loaded on Aurora",
+      "saving": "works",
+      "detail": "`aop`, `snd_soc_aop`, `aop_als`, `aop_las`; ALSA card 0 `AppleJ414HPAI`. Read from the running machine."
+    },
+    {
+      "change": "Two capture PCMs",
+      "saving": "hpai + lpai",
+      "detail": "`hpai` is in use by PipeWire, `lpai` is free (`/proc/asound/card0`)."
+    },
+    {
+      "change": "Firmware voice-trigger controller",
+      "saving": "present",
+      "detail": "`VoiceTrig ready!!` from `AppleAOPVoiceTriggerController v240.2` in the Nov 10 boot log."
+    },
+    {
+      "change": "Omarchy Voice hook point",
+      "saving": "found",
+      "detail": "`omarchy-voice listen toggle`, MIT licence, last push 2026-09-25."
+    }
+  ],
+  "sleep": [
+    {
+      "what": "Microphone capture from `lpai`",
+      "value": "not measured",
+      "detail": "T1 not run."
+    },
+    {
+      "what": "Announced AOP services",
+      "value": "not measured",
+      "detail": "T2 not run."
+    },
+    {
+      "what": "Cost of an armed low-power mic path",
+      "value": "not measured",
+      "detail": "No measurement yet; compare against 1.4 W s2idle and 0.375 W S2R from Aurora-DeepIdle."
+    },
+    {
+      "what": "Wake-word false accepts",
+      "value": "not measured",
+      "detail": "No detector chosen yet."
+    }
+  ],
+  "findings": [
+    {
+      "title": "The firmware side of Hey Siri is already running on Linux",
+      "body": "The AOP boots with its voice-trigger controller (`AppleAOPVoiceTriggerController v240.2`). Linux has not talked to it. The only trace in the kernel is a `voice_trigger_channel: 1` field in the `lpai` channel config Asahi's audio driver sends. Source: boot log and `aop_audio.rs` ([data](https://github.com/JJRPF/Aurora-AOP/tree/main/data/aop-driver-survey))."
+    },
+    {
+      "title": "Linux hides every other AOP service",
+      "body": "`register_service()` binds `aop-audio`, `las` and `als` and returns for any other name without logging. If a voice-trigger service is announced, nobody would see it today. A one-line `dev_info!` patch would show the list; it is not compiled or tested."
+    },
+    {
+      "title": "Apple's design has two passes",
+      "body": "A small network on the AOP scores the mic stream and wakes the main processor past a threshold; a larger network on the main processor checks it before Siri starts. First AOP versions used 5 layers of 32 units, then 5 layers of 192. The paper does not say how a non-Apple OS could load a detector onto the AOP. [Apple's paper](https://machinelearning.apple.com/research/hey-siri), read on 2026-12-05."
+    },
+    {
+      "title": "Omarchy Voice needs no wake word to integrate",
+      "body": "It starts muted and is toggled by a key, the bar widget or `omarchy-voice listen toggle`. A wake daemon calls that command. It captures through PipeWire at 16 or 24 kHz mono, so anything exposed as a PipeWire source works."
+    },
+    {
+      "title": "Still a research project",
+      "body": "Nothing past the survey has run. The two hard questions are how a trigger event reaches Linux and whether an open model can run on the AOP. A userspace detector on the `lpai` PCM is the fallback and costs main-processor time."
+    }
+  ],
+  "rules": [
+    "Do not install, reboot or write hardware registers without being asked.",
+    "State the measurement and its error; mark anything unverified.",
+    "Apple's text and models are not copied into the repo; notes are paraphrased and checked against the source.",
+    "Search-engine summaries are leads, not sources: the page, the driver or the machine decides.",
+    "The repo is SHA-1; GitHub does not take SHA-256."
+  ],
+  "unknowns": [
+    "What `voice_trigger_channel` selects, and how a trigger event reaches the main processor.",
+    "Whether the firmware's trigger controller runs a detector without a model from the host.",
+    "Whether an open wake-word model can run on the AOP at all.",
+    "The format and level of `lpai` audio, and its power cost awake and in sleep.",
+    "Whether the driver source surveyed is identical to the loaded 7.3.0-port+ modules."
+  ],
+  "upstream": [],
+  "credits": [
+    {
+      "who": "Asahi Linux contributors",
+      "how": "The AOP driver (`aop.rs`, `aop_ring.rs`, `aop_audio.rs`) and the reverse engineering of the AOP's RTKit and EPIC protocols that this work reads. Code keeps their authorship."
+    },
+    {
+      "who": "Apple Siri Team",
+      "how": "[Hey Siri: An On-device DNN-powered Voice Trigger](https://machinelearning.apple.com/research/hey-siri), the public description of the two-pass design. Cited and paraphrased, not copied."
+    },
+    {
+      "who": "wombatoperator",
+      "how": "[omarchy-voice](https://github.com/wombatoperator/omarchy-voice) (MIT), the assistant this path is meant to start."
+    }
+  ]
+}</script>
+<script>
+(function () {
+  'use strict';
+  const REPO = 'JJRPF/Aurora-AOP';
+  const RAW = `https://raw.githubusercontent.com/${REPO}/main/`;
+  const API = `https://api.github.com/repos/${REPO}`;
+  const GH = `https://github.com/${REPO}`;
+  const TTL = 10 * 60 * 1000;
+  const $ = id => document.getElementById(id);
+
+  /* ---------- helpers ---------- */
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function inline(s) {
+    // escape, then `code`, **bold**, [text](url)
+    const parts = String(s).split(/(`[^`]+`)/g);
+    return parts.map(p => {
+      if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
+      let h = esc(p);
+      h = h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+      h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => {
+        let href = u.replace(/&amp;/g, '&');
+        if (!/^https?:/.test(href)) href = `${GH}/blob/main/docs/${href.replace(/^\.\//, '')}`;
+        return `<a href="${esc(href)}">${t}</a>`;
+      });
+      return h;
+    }).join('');
+  }
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}, ${m[1]}` : '';
+  }
+  function ago(d) {
+    const s = (Date.now() - d.getTime()) / 1000;
+    if (s < 90) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    const days = Math.round(s / 86400);
+    return days === 1 ? 'yesterday' : `${days} days ago`;
+  }
+  const STATE_WORDS = { done: 'Done', active: 'In progress', paused: 'Paused', partial: 'Partly done', started: 'Started', todo: 'Not started', replaced: 'Replaced by software' };
+  const PIECE_WORDS = { works: 'Works', tested: 'Tested', partial: 'Partly', open: 'Open' };
+  const OUT_WORDS = { pass: 'Worked', fail: 'Failed', info: 'Diagnostic', running: 'Running' };
+
+  /* ---------- fetching with a short cache ---------- */
+  async function cached(key, url, type, init) {
+    try {
+      const hit = JSON.parse(localStorage.getItem('aop:' + key) || 'null');
+      if (hit && Date.now() - hit.t < TTL) return hit.v;
+    } catch (e) { /* storage unavailable */ }
+    const r = await fetch(url, init);
+    if (!r.ok) throw new Error(`${r.status} ${url}`);
+    const v = type === 'json' ? await r.json() : await r.text();
+    try { localStorage.setItem('aop:' + key, JSON.stringify({ t: Date.now(), v })); } catch (e) { /* full or blocked */ }
+    return v;
+  }
+  async function commits() {
+    const out = [];
+    for (let page = 1; page <= 3; page++) {
+      const batch = await cached('commits' + page, `${API}/commits?per_page=100&page=${page}`, 'json', { headers: { Accept: 'application/vnd.github+json' } });
+      out.push(...batch);
+      if (batch.length < 100) break;
+    }
+    return out;
+  }
+
+  /* ---------- work log parsing ---------- */
+  function parseLog(md) {
+    const lines = md.split('\n');
+    const entries = [];
+    let cur = null, lastDate = '';
+    for (const line of lines) {
+      const h = /^## (.+)$/.exec(line);
+      if (h) {
+        const head = h[1].trim();
+        const dm = /(\d{4}-\d{2}-\d{2})/.exec(head);
+        if (dm) lastDate = dm[1];
+        let title = head
+          .replace(/^\d{4}-\d{2}-\d{2}(?:\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?)?(?:\s+night)?\s*(?:[:—–-]\s*)?/, '')
+          .trim();
+        if (!title) title = 'Notes';
+        title = title.charAt(0).toUpperCase() + title.slice(1);
+        cur = { date: dm ? dm[1] : lastDate, title, head, lines: [] };
+        entries.push(cur);
+      } else if (cur) cur.lines.push(line);
+    }
+    entries.forEach(e => { e.body = e.lines.join('\n').trim(); e.text = (e.head + ' ' + e.body).toLowerCase(); delete e.lines; });
+    return entries.filter(e => e.body || e.title);
+  }
+  function renderMd(md) {
+    const lines = md.split('\n');
+    let html = '', i = 0;
+    while (i < lines.length) {
+      let l = lines[i];
+      if (/^```/.test(l)) {
+        const buf = []; i++;
+        while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+        i++; html += `<pre><code>${esc(buf.join('\n'))}</code></pre>`; continue;
+      }
+      if (/^\s*\|/.test(l)) {
+        const rows = [];
+        while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+        const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const body = rows.filter(r => !/^\s*\|[\s:|-]+\|\s*$/.test(r));
+        const [head, ...rest] = body;
+        html += '<div class="tbl"><table><thead><tr>' + cells(head).map(c => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>' +
+          rest.map(r => '<tr>' + cells(r).map(c => `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
+        continue;
+      }
+      if (/^\s*[-*] /.test(l)) {
+        const items = [];
+        while (i < lines.length && (/^\s*[-*] /.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+          if (/^\s*[-*] /.test(lines[i])) items.push(lines[i].replace(/^\s*[-*] /, ''));
+          else items[items.length - 1] += ' ' + lines[i].trim();
+          i++;
+        }
+        html += '<ul>' + items.map(t => `<li>${inline(t)}</li>`).join('') + '</ul>';
+        continue;
+      }
+      if (/^#{3,} /.test(l)) { html += `<h4>${inline(l.replace(/^#+ /, ''))}</h4>`; i++; continue; }
+      if (!l.trim()) { i++; continue; }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^(\s*[-*] |\s*\||```|#{3,} )/.test(lines[i])) buf.push(lines[i++].trim());
+      html += `<p>${inline(buf.join(' '))}</p>`;
+    }
+    return html;
+  }
+
+  /* ---------- the route across the hero ---------- */
+  function elevation(x) {
+    // a climb from the valley to the summit, with a few switchbacks of its own
+    const t = x / 1000;
+    return 88 - 66 * (t * 0.85 + 0.15 * t * t) + 6 * Math.sin(t * 17.5) + 3.5 * Math.sin(t * 41 + 1.3);
+  }
+  function drawRoute(pct, phases) {
+    const svg = $('route');
+    const pts = [];
+    for (let x = 0; x <= 1000; x += 5) pts.push([x, elevation(x)]);
+    const d = 'M' + pts.map(p => `${p[0]} ${p[1].toFixed(2)}`).join('L');
+    const cut = Math.max(0, Math.min(1000, pct * 10));
+    const donePts = pts.filter(p => p[0] <= cut);
+    donePts.push([cut, elevation(cut)]);
+    const dd = 'M' + donePts.map(p => `${p[0]} ${p[1].toFixed(2)}`).join('L');
+    const ground = dd + `L${cut} 100L0 100Z`;
+    let ticks = '';
+    for (let k = 1; k < 7; k++) { const x = k * 1000 / 7; ticks += `<line class="tick" x1="${x}" x2="${x}" y1="${elevation(x) + 4}" y2="100"/>`; }
+    svg.innerHTML = `<path class="ground" d="${ground}"/>${ticks}<path class="ahead" d="${d}"/><path class="done" d="${dd}"/>`;
+    const m = $('marker');
+    m.style.left = (cut / 10) + '%';
+    m.style.top = (elevation(cut) / 100 * 100) + '%';
+    $('overall').textContent = `${pct}%`;
+    $('stops').innerHTML = phases.map(p => `<span data-state="${esc(p.state)}"><b>${p.id}</b><em>${esc(p.trail || p.name)}</em></span>`).join('');
+  }
+
+  /* ---------- topo, as on the home page ---------- */
+  function topo() {
+    const svg = document.querySelector('.topo');
+    if (!svg) return;
+    function hash(x, y) {
+      let h = x * 374761393 + y * 668265263 + 1442695041;
+      h = (h ^ (h >>> 13)) * 1274126177;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    }
+    const smooth = t => t * t * (3 - 2 * t);
+    function noise(x, y) {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = smooth(x - xi), yf = smooth(y - yi);
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+      return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+    }
+    function height(x, y) {
+      let v = 0, amp = 1, f = 1 / 260, total = 0;
+      for (let o = 0; o < 4; o++) { v += noise(x * f, y * f) * amp; total += amp; amp *= 0.5; f *= 2; }
+      return v / total;
+    }
+    function draw() {
+      const w = svg.clientWidth, h = svg.clientHeight;
+      if (!w || !h) return;
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      const step = 8, cols = Math.ceil(w / step) + 1, rows = Math.ceil(h / step) + 1;
+      const g = new Float32Array(cols * rows);
+      // offset from the home page so this is a neighbouring patch of the same map
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) g[j * cols + i] = height(i * step + 2300, j * step + 900);
+      const levels = 22, out = [];
+      for (let l = 1; l < levels; l++) {
+        const t = 0.18 + (l / levels) * 0.64;
+        let d = '';
+        for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+          const a = g[j * cols + i], b = g[j * cols + i + 1], c = g[(j + 1) * cols + i + 1], e = g[(j + 1) * cols + i];
+          const idx = (a > t) | ((b > t) << 1) | ((c > t) << 2) | ((e > t) << 3);
+          if (idx === 0 || idx === 15) continue;
+          const x = i * step, y = j * step;
+          const top = [x + step * (t - a) / (b - a), y];
+          const right = [x + step, y + step * (t - b) / (c - b)];
+          const bottom = [x + step * (t - e) / (c - e), y + step];
+          const left = [x, y + step * (t - a) / (e - a)];
+          const seg = (p, q) => { d += `M${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`; };
+          switch (idx) {
+            case 1: case 14: seg(left, top); break;
+            case 2: case 13: seg(top, right); break;
+            case 3: case 12: seg(left, right); break;
+            case 4: case 11: seg(right, bottom); break;
+            case 6: case 9: seg(top, bottom); break;
+            case 7: case 8: seg(left, bottom); break;
+            case 5: seg(left, top); seg(right, bottom); break;
+            case 10: seg(top, right); seg(left, bottom); break;
+          }
+        }
+        out.push(`<path${l % 5 === 0 ? ' class="index"' : ''} d="${d}"/>`);
+      }
+      svg.innerHTML = out.join('');
+    }
+    draw();
+    let timer;
+    window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(draw, 150); });
+  }
+
+  /* ---------- rendering ---------- */
+  function renderStatus(S, overall) {
+    drawRoute(overall, S.phases);
+
+    $('phases').innerHTML = S.phases.map(p => `
+      <li data-state="${esc(p.state)}">
+        <span class="num">${p.id}</span>
+        <div><h3>${esc(p.name)}</h3><p>${inline(p.short)}</p></div>
+        <div class="meter" data-state="${esc(p.state)}">
+          <div class="bar" role="img" aria-label="${p.pct}% done"><span style="width:${p.pct}%"></span></div>
+          <div class="lbl"><span>${STATE_WORDS[p.state] || esc(p.state)}</span><b>${p.state === 'replaced' ? '' : p.pct + '%'}</b></div>
+        </div>
+      </li>`).join('');
+
+    if (S.macos_sleep && $('macos-short')) $('macos-short').innerHTML = S.macos_sleep.map(s => `<li><span>${inline(s.step)}</span><span class="lx">Linux: ${inline(s.linux)}</span></li>`).join('');
+    const g = S.goal, max = Math.max(g.linux_w, g.macos_w) * 1.08;
+    const resultItem = (a, b, c) => `<li><span>${inline(a)}</span><span class="amt">${inline(b)}</span>${c ? `<span class="det">${inline(c)}</span>` : ''}</li>`;
+    $('awake-short').innerHTML = S.awake.slice(0, 4).map(a => resultItem(a.change, a.saving, a.detail)).join('');
+    $('awake').innerHTML = S.awake.map(a => resultItem(a.change, a.saving, a.detail)).join('');
+    $('sleep').innerHTML = S.sleep.map(a => resultItem(a.what, a.value, a.detail)).join('');
+
+    $('pieces').innerHTML = S.pieces.map(p => `<tr><td>${esc(p.name)}</td><td><span class="state" data-s="${esc(p.state)}">${PIECE_WORDS[p.state] || esc(p.state)}</span></td><td>${inline(p.known)}</td><td>${inline(p.next)}</td></tr>`).join('');
+
+    $('phase-detail').innerHTML = S.phases.map(p => `
+      <details class="pd"${p.state === 'active' ? ' open' : ''}>
+        <summary><span class="num">${p.id}</span><h3>${esc(p.name)}</h3><span class="pct">${STATE_WORDS[p.state] || ''}${p.state === 'replaced' ? '' : ', ' + p.pct + '%'}</span></summary>
+        <div class="pd-body">
+          <p>${inline(p.summary)}</p>
+          <div class="pd-cols">
+            <div><h4>Done</h4>${p.done.length ? `<ul>${p.done.map(x => `<li>${inline(x)}</li>`).join('')}</ul>` : '<p class="note">Nothing yet.</p>'}</div>
+            <div><h4>Next</h4>${p.next.length ? `<ul>${p.next.map(x => `<li>${inline(x)}</li>`).join('')}</ul>` : '<p class="note">Waits on the phases before it.</p>'}</div>
+          </div>
+          <p class="gate"><b>Gate.</b> ${inline(p.gate)}</p>
+        </div>
+      </details>`).join('');
+
+    $('images').innerHTML = S.images.map(m => `
+      <li data-o="${esc(m.outcome || '')}">
+        <span class="n">${esc(m.n)}</span>
+        <div>${inline(m.what)}<div class="res">${inline(m.result)}</div></div>
+        ${m.outcome ? `<span class="state" data-s="${esc(m.outcome)}">${OUT_WORDS[m.outcome] || esc(m.outcome)}</span>` : '<span></span>'}
+      </li>`).join('');
+
+    $('macos').innerHTML = S.macos_sleep.map(s => `<li><span>${inline(s.step)}</span><span class="lx">Linux: ${inline(s.linux)}</span></li>`).join('');
+    $('findings').innerHTML = S.findings.map(f => typeof f === 'string' ? `<div><p>${inline(f)}</p></div>` : `<div>${f.title ? `<h3>${inline(f.title)}</h3>` : ''}<p>${inline(f.body || '')}</p></div>`).join('');
+    $('rules').innerHTML = S.rules.map(r => `<li>${inline(r)}</li>`).join('');
+    $('unknowns').innerHTML = S.unknowns.map(r => `<li>${inline(r)}</li>`).join('');
+    $('upstream').innerHTML = (S.upstream || []).map(u => `<li><span>${inline(u.what)}</span><span class="amt">${esc(u.name)}</span></li>`).join('');
+    $('credits').innerHTML = (S.credits || []).map(c => `<li><span><b>${esc(c.who)}</b></span><span class="det">${inline(c.how)}</span></li>`).join('');
+    $('upstream').closest('section').hidden = !(S.upstream && S.upstream.length);
+    $('credits-section').hidden = !(S.credits && S.credits.length);
+  }
+
+  function renderLatest(entries) {
+    if (!entries || !entries.length) {
+      $('latest').innerHTML = `<p class="error">The work log couldn’t be loaded from GitHub. <a href="${GH}/blob/main/docs/worklog.md">Read it on GitHub</a>.</p>`;
+      return;
+    }
+    const e = entries[entries.length - 1];
+    const firstBlock = e.body.split(/\n\s*\n/)[0];
+    $('latest').innerHTML = `<div class="latest"><p class="when">${fmtDate(e.date)}</p><h3>${inline(e.title)}</h3><div class="body md">${renderMd(firstBlock)}</div>
+      <p class="note"><a href="#advanced" data-goto="worklog-section">Read the whole log</a></p></div>`;
+  }
+
+  let logEntries = [], logShowAll = false;
+  function renderLog() {
+    const box = $('log');
+    if (!logEntries.length) {
+      box.innerHTML = `<p class="error">The work log couldn’t be loaded from GitHub. <a href="${GH}/blob/main/docs/worklog.md">Read it on GitHub</a>.</p>`;
+      $('q').disabled = true; return;
+    }
+    const q = $('q').value.trim().toLowerCase();
+    const terms = q.split(/\s+/).filter(Boolean);
+    const list = logEntries.slice().reverse().filter(e => terms.every(t => e.text.includes(t)));
+    const shown = (q || logShowAll) ? list : list.slice(0, 15);
+    $('q-count').textContent = q ? `${list.length} of ${logEntries.length} entries` : `${logEntries.length} entries`;
+    box.innerHTML = shown.map((e, i) => `
+      <details class="entry" data-i="${logEntries.indexOf(e)}"${q && i < 3 ? ' open' : ''}>
+        <summary><time>${fmtDate(e.date) || '—'}</time><span>${inline(e.title)}</span></summary>
+        <div class="entry-body md"></div>
+      </details>`).join('') || '<p class="note" style="padding:1rem 0">No entries match. Try a shorter word.</p>';
+    box.querySelectorAll('details.entry').forEach(d => {
+      const fill = () => { const b = d.querySelector('.entry-body'); if (!b.dataset.done) { b.innerHTML = renderMd(logEntries[+d.dataset.i].body); b.dataset.done = 1; } };
+      if (d.open) fill();
+      d.addEventListener('toggle', () => { if (d.open) fill(); });
+    });
+    const btn = $('log-more');
+    btn.hidden = !!q || logShowAll || list.length <= 15;
+    btn.textContent = `Show all ${list.length} entries`;
+  }
+
+  function renderCommits(list) {
+    if (!list || !list.length) {
+      const msg = `<li><span class="note">Commits couldn’t be loaded right now (GitHub limits anonymous requests). <a href="${GH}/commits/main">See them on GitHub</a>.</span></li>`;
+      $('commits-short').innerHTML = msg;
+      $('activity-wrap').innerHTML = `<p class="error">Activity couldn’t be loaded right now. <a href="${GH}/commits/main">See the commits on GitHub</a>.</p>`;
+      return null;
+    }
+    const item = c => {
+      const d = new Date(c.commit.committer.date);
+      const msg = c.commit.message.split('\n')[0];
+      return `<li><a href="${esc(c.html_url)}">${inline(msg)}</a><time datetime="${d.toISOString()}" title="${d.toLocaleString()}">${ago(d)}</time></li>`;
+    };
+    $('commits-short').innerHTML = list.slice(0, 6).map(item).join('');
+
+    // commits per day, from the first commit to today
+    const byDay = new Map();
+    list.forEach(c => { const k = c.commit.committer.date.slice(0, 10); byDay.set(k, (byDay.get(k) || 0) + 1); });
+    const keys = [...byDay.keys()].sort();
+    const start = new Date(keys[0] + 'T00:00:00Z'), end = new Date();
+    const days = [];
+    for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+    const max = Math.max(...byDay.values());
+    const bars = days.map(k => { const n = byDay.get(k) || 0; return `<span ${n ? '' : 'data-z="1"'} style="height:${n / max * 100}%" title="${fmtDate(k)}: ${n} commit${n === 1 ? '' : 's'}"></span>`; }).join('');
+    const active = keys.length, total = list.length >= 300 ? '300+' : list.length;
+    const busiest = keys.reduce((a, k) => byDay.get(k) > byDay.get(a) ? k : a, keys[0]);
+    $('activity-wrap').innerHTML = `
+      <div class="activity" role="img" aria-label="Commits per day">${bars}</div>
+      <div class="activity-axis"><span>${fmtDate(days[0])}</span><span>Today</span></div>
+      <div class="stats">
+        <div><b>${total}</b><span>commits</span></div>
+        <div><b>${active}</b><span>days with commits</span></div>
+        <div><b>${byDay.get(busiest)}</b><span>on the busiest day, ${fmtDate(busiest)}</span></div>
+      </div>
+      <h3 style="margin-top:2rem">Latest commits</h3>
+      <ul class="commits">${list.slice(0, 15).map(item).join('')}</ul>`;
+    return new Date(list[0].commit.committer.date);
+  }
+
+  /* ---------- views ---------- */
+  function show(view, scrollTo) {
+    const adv = view === 'advanced';
+    $('overview').hidden = adv; $('advanced').hidden = !adv;
+    $('tab-overview').setAttribute('aria-selected', String(!adv));
+    $('tab-advanced').setAttribute('aria-selected', String(adv));
+    if (scrollTo) { const el = $(scrollTo); if (el) el.scrollIntoView(); }
+  }
+  const fromHash = () => (location.hash === '#advanced' ? 'advanced' : 'overview');
+  $('tab-overview').addEventListener('click', () => { history.replaceState(null, '', '#overview'); show('overview'); });
+  $('tab-advanced').addEventListener('click', () => { history.replaceState(null, '', '#advanced'); show('advanced'); });
+  window.addEventListener('hashchange', () => show(fromHash()));
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-goto]');
+    if (!a) return;
+    e.preventDefault(); history.replaceState(null, '', '#advanced'); show('advanced', a.dataset.goto);
+  });
+  $('q').addEventListener('input', renderLog);
+  $('log-more').addEventListener('click', () => { logShowAll = true; renderLog(); });
+
+  /* ---------- the short status message (Cloudflare KV, no rebuild) ---------- */
+  async function loadMessage() {
+    try {
+      const r = await fetch('/api/aop-message', { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = await r.json();
+      if (!m || !m.text) { $('msg').hidden = true; return; }
+      $('msg-text').textContent = m.text;
+      const t = m.updated ? new Date(m.updated) : null;
+      $('msg-time').textContent = t && !isNaN(t) ? ago(t) : '';
+      if (t && !isNaN(t)) { $('msg-time').dateTime = t.toISOString(); $('msg-time').title = t.toLocaleString(); }
+      $('msg').hidden = false;
+    } catch (e) { /* no message is fine */ }
+  }
+
+  /* ---------- go ---------- */
+  topo();
+  loadMessage();
+  show(fromHash());
+  const snapshot = JSON.parse($('snapshot').textContent);
+  renderStatus(snapshot, snapshot.overall);
+  $('stamp').textContent = `Snapshot of ${fmtDate(snapshot.updated)}`;
+
+  Promise.allSettled([
+    cached('status-json', RAW + 'docs/aop-status.json', 'json'),
+    cached('status-md', RAW + 'docs/status.md', 'text'),
+    cached('worklog', RAW + 'docs/worklog.md', 'text'),
+    commits()
+  ]).then(([js, smd, wl, cm]) => {
+    const S = js.status === 'fulfilled' && js.value && js.value.phases ? js.value : snapshot;
+    let overall = S.overall;
+    renderStatus(S, overall);
+
+    logEntries = wl.status === 'fulfilled' ? parseLog(wl.value) : [];
+    renderLatest(logEntries);
+    renderLog();
+
+    const last = renderCommits(cm.status === 'fulfilled' ? cm.value : null);
+    const anyLive = js.status === 'fulfilled' || smd.status === 'fulfilled' || wl.status === 'fulfilled' || cm.status === 'fulfilled';
+    $('live').dataset.on = anyLive ? '1' : '0';
+    $('live').textContent = anyLive ? 'Live from GitHub' : 'Snapshot (GitHub unreachable)';
+    $('stamp').textContent = last ? `Last commit ${ago(last)}` : `Status of ${fmtDate(S.updated)}`;
+  });
+})();
+</script>
+</body>
+</html>

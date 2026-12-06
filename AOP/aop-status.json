@@ -1,0 +1,323 @@
+{
+  "schema": 1,
+  "updated": "2026-12-05T21:00:00-05:00",
+  "overall": 10,
+  "overall_note": "Rough guess with a wide error bar, set by hand. Phase 0 (survey) is done; nothing past it has been run on the machine yet. Phases 3 and 4 are open research and could turn out to be blocked by the firmware.",
+  "machine": "14-inch MacBook Pro, M2 Pro (`T6020`, `apple,j414s`), Aurora Silicon Linux (not Asahi), kernel 7.3.0-port+",
+  "goal": {
+    "linux_w": 0,
+    "macos_w": 0,
+    "linux_night": "",
+    "macos_night": ""
+  },
+  "phases": [
+    {
+      "id": 0,
+      "trail": "Survey",
+      "name": "What is already there",
+      "short": "The AOP on this machine and in the driver source",
+      "state": "done",
+      "pct": 100,
+      "summary": "Read-only survey of the running J414s and of the AOP driver sources. No module was loaded, written or rebooted.",
+      "done": [
+        "The AOP stack is up: `aop`, `snd_soc_aop`, `aop_als`, `aop_las` loaded, `2a6c00000.aop` has `audio`, `als`, `las`, `accel`, `gyro` children",
+        "ALSA card 0 has two capture PCMs: `hpai` (High-Quality Microphone) and `lpai` (Low-Power Microphone)",
+        "The firmware's boot log shows `VoiceTrig ready!! <AppleAOPVoiceTriggerController v240.2` (Nov 10 boot)",
+        "The driver attaches `lpai` and sends it a channel config with `voice_trigger_channel: 1`",
+        "Apple's Hey Siri paper read and summarised; Omarchy Voice's source read"
+      ],
+      "next": [],
+      "gate": "The AOP pieces on this machine are known and written down."
+    },
+    {
+      "id": 1,
+      "trail": "Capture",
+      "name": "Low-power microphone",
+      "short": "Does `lpai` deliver audio, and in what format",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Test T1: a 5 s userspace capture from `hw:0,1` with `harness/lpai-capture/run.sh`. Written, not run: it opens the AOP audio path, so it waits for the owner's go-ahead.",
+      "done": [
+        "Harness written"
+      ],
+      "next": [
+        "Run T1 and read rate, channels, sample width and level",
+        "Repeat 3 times to separate noise floor from speech"
+      ],
+      "gate": "`lpai` gives non-silent audio at a known format."
+    },
+    {
+      "id": 2,
+      "trail": "Services",
+      "name": "Service map",
+      "short": "Which services the firmware announces",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Test T2. The driver binds only `aop-audio`, `las` and `als`; any other announced service name is dropped without a log line. A patch logs them. It is not compiled or tested, and it needs the `aop` module rebuilt and reloaded.",
+      "done": [
+        "Patch written (`patches/0001-aop-log-unhandled-epic-services.patch`)"
+      ],
+      "next": [
+        "Build the module out of tree",
+        "Reload it and read the kernel log"
+      ],
+      "gate": "The full list of announced service names, with a voice-trigger service present or ruled out."
+    },
+    {
+      "id": 3,
+      "trail": "Trigger",
+      "name": "Trigger path",
+      "short": "How a detection reaches the main processor",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Open research. What `voice_trigger_channel` selects, whether the firmware runs a detector without a host-loaded model, and how an event arrives (report, interrupt or PCM flag). The macOS side is the next lead.",
+      "done": [],
+      "next": [
+        "Look at the macOS kernelcache and the AOP audio kext for the trigger interface",
+        "Compare with Asahi's driver and upstream notes"
+      ],
+      "gate": "One documented way to get a trigger event on Linux, or a clear reason there is none."
+    },
+    {
+      "id": 4,
+      "trail": "Model",
+      "name": "Wake word",
+      "short": "What listens for the phrase",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Apple's models are proprietary and are not ours to take. Either an open model runs on the AOP stage, if the firmware allows it, or a userspace detector reads the `lpai` PCM as a fallback.",
+      "done": [],
+      "next": [
+        "Pick an open wake-word model for the fallback",
+        "Measure its false accepts and CPU cost on `lpai` audio"
+      ],
+      "gate": "A detector that fires on a chosen phrase with a measured false-accept rate."
+    },
+    {
+      "id": 5,
+      "trail": "Assistant",
+      "name": "Omarchy Voice hook",
+      "short": "Trigger starts the assistant",
+      "state": "todo",
+      "pct": 0,
+      "summary": "Omarchy Voice has no wake word and starts muted. `omarchy-voice listen toggle` toggles listening on the running daemon, so a wake daemon only has to call it.",
+      "done": [
+        "Hook point found in the source"
+      ],
+      "next": [
+        "Run T3: `lpai` to a userspace detector to `omarchy-voice listen toggle`"
+      ],
+      "gate": "Saying the phrase starts a spoken Omarchy Voice session."
+    },
+    {
+      "id": 6,
+      "trail": "Power",
+      "name": "Low power",
+      "short": "Listening without the main processor",
+      "state": "todo",
+      "pct": 0,
+      "summary": "The point of the AOP path. Measure the cost of an armed `lpai` path awake and in s2idle, against the Aurora-DeepIdle numbers, and check it survives suspend.",
+      "done": [],
+      "next": [
+        "Measure awake and lid-closed drain with the path armed",
+        "Check wake from suspend on the trigger"
+      ],
+      "gate": "The armed path costs little and works across suspend."
+    }
+  ],
+  "pieces": [
+    {
+      "name": "AOP boot and RTKit",
+      "state": "works",
+      "known": "`apple_aop` initialises RTKit (protocol version 12) and the firmware reports `AOP IS READY` (boot log, Nov 10).",
+      "next": "None"
+    },
+    {
+      "name": "EPIC services",
+      "state": "partial",
+      "known": "The driver registers `aop-audio`, `las`, `als`; other announced services are dropped silently.",
+      "next": "Log them (T2)"
+    },
+    {
+      "name": "High-quality mic (`hpai`)",
+      "state": "works",
+      "known": "Capture PCM on card 0 device 0; PipeWire's `omarchy_asahi_mic` chain uses it.",
+      "next": "None"
+    },
+    {
+      "name": "Low-power mic (`lpai`)",
+      "state": "open",
+      "known": "Capture PCM on card 0 device 1, free. Format and content not yet read.",
+      "next": "Capture (T1)"
+    },
+    {
+      "name": "Voice-trigger channel",
+      "state": "open",
+      "known": "`voice_trigger_channel: 1` in the lpai config the driver sends (property 301). What the firmware does with it is not known.",
+      "next": "Trigger research (phase 3)"
+    },
+    {
+      "name": "Firmware trigger controller",
+      "state": "open",
+      "known": "Starts at boot: `AppleAOPVoiceTriggerController v240.2`, built Jun 30 2023 (firmware log). No Linux code talks to it by name.",
+      "next": "Find its service and messages"
+    },
+    {
+      "name": "Wake-word model",
+      "state": "open",
+      "known": "Apple's two-pass design: a small detector on the AOP, a larger checker on the main processor. Apple's models are proprietary.",
+      "next": "Open model, AOP or userspace"
+    },
+    {
+      "name": "Omarchy Voice",
+      "state": "works",
+      "known": "Runs on Omarchy; toggled by Super+Shift+V or `omarchy-voice listen toggle`. No wake word.",
+      "next": "Wake daemon calls the toggle"
+    },
+    {
+      "name": "Suspend behaviour",
+      "state": "open",
+      "known": "The ambient-light and lid-angle drivers have no suspend hooks (Aurora-DeepIdle). The mic path is untested.",
+      "next": "Phase 6"
+    }
+  ],
+  "images": [
+    {
+      "n": "T1",
+      "what": "Capture 5 s from `hw:0,1` (`lpai`) and read the format and level",
+      "result": "Written, not run: waiting for the owner's go-ahead"
+    },
+    {
+      "n": "T2",
+      "what": "Log every announced EPIC service name with a patched `aop` module",
+      "result": "Patch written, not compiled or tested; needs a module rebuild and reload"
+    },
+    {
+      "n": "T3",
+      "what": "`lpai` PCM to a userspace wake word to `omarchy-voice listen toggle`",
+      "result": "After T1"
+    },
+    {
+      "n": "T4",
+      "what": "Find the firmware trigger path on the macOS side",
+      "result": "Read-only research, not started"
+    }
+  ],
+  "macos_sleep": [
+    {
+      "step": "The microphones feed the AOP (PDM mics into the AOP's decimators)",
+      "linux": "Works: `snd_soc_aop` sets up `pdm0`, `hpai`, `lpai` and the decimators"
+    },
+    {
+      "step": "The AOP firmware starts its voice-trigger controller at boot",
+      "linux": "Starts on its own; Linux never talks to it by name"
+    },
+    {
+      "step": "A small first-pass detector on the AOP scores the mic stream; past a threshold it wakes the main processor (Apple's paper)",
+      "linux": "Unknown: no model loaded, no trigger event read"
+    },
+    {
+      "step": "The main processor runs a larger second-pass network on the audio before Siri starts",
+      "linux": "Not applicable yet; a userspace checker would replace it"
+    },
+    {
+      "step": "The assistant starts and speaks",
+      "linux": "Omarchy Voice, via `omarchy-voice listen toggle`"
+    }
+  ],
+  "awake": [
+    {
+      "change": "AOP stack loaded on Aurora",
+      "saving": "works",
+      "detail": "`aop`, `snd_soc_aop`, `aop_als`, `aop_las`; ALSA card 0 `AppleJ414HPAI`. Read from the running machine."
+    },
+    {
+      "change": "Two capture PCMs",
+      "saving": "hpai + lpai",
+      "detail": "`hpai` is in use by PipeWire, `lpai` is free (`/proc/asound/card0`)."
+    },
+    {
+      "change": "Firmware voice-trigger controller",
+      "saving": "present",
+      "detail": "`VoiceTrig ready!!` from `AppleAOPVoiceTriggerController v240.2` in the Nov 10 boot log."
+    },
+    {
+      "change": "Omarchy Voice hook point",
+      "saving": "found",
+      "detail": "`omarchy-voice listen toggle`, MIT licence, last push 2026-09-25."
+    }
+  ],
+  "sleep": [
+    {
+      "what": "Microphone capture from `lpai`",
+      "value": "not measured",
+      "detail": "T1 not run."
+    },
+    {
+      "what": "Announced AOP services",
+      "value": "not measured",
+      "detail": "T2 not run."
+    },
+    {
+      "what": "Cost of an armed low-power mic path",
+      "value": "not measured",
+      "detail": "No measurement yet; compare against 1.4 W s2idle and 0.375 W S2R from Aurora-DeepIdle."
+    },
+    {
+      "what": "Wake-word false accepts",
+      "value": "not measured",
+      "detail": "No detector chosen yet."
+    }
+  ],
+  "findings": [
+    {
+      "title": "The firmware side of Hey Siri is already running on Linux",
+      "body": "The AOP boots with its voice-trigger controller (`AppleAOPVoiceTriggerController v240.2`). Linux has not talked to it. The only trace in the kernel is a `voice_trigger_channel: 1` field in the `lpai` channel config Asahi's audio driver sends. Source: boot log and `aop_audio.rs` ([data](https://github.com/JJRPF/Aurora-AOP/tree/main/data/aop-driver-survey))."
+    },
+    {
+      "title": "Linux hides every other AOP service",
+      "body": "`register_service()` binds `aop-audio`, `las` and `als` and returns for any other name without logging. If a voice-trigger service is announced, nobody would see it today. A one-line `dev_info!` patch would show the list; it is not compiled or tested."
+    },
+    {
+      "title": "Apple's design has two passes",
+      "body": "A small network on the AOP scores the mic stream and wakes the main processor past a threshold; a larger network on the main processor checks it before Siri starts. First AOP versions used 5 layers of 32 units, then 5 layers of 192. The paper does not say how a non-Apple OS could load a detector onto the AOP. [Apple's paper](https://machinelearning.apple.com/research/hey-siri), read on 2026-12-05."
+    },
+    {
+      "title": "Omarchy Voice needs no wake word to integrate",
+      "body": "It starts muted and is toggled by a key, the bar widget or `omarchy-voice listen toggle`. A wake daemon calls that command. It captures through PipeWire at 16 or 24 kHz mono, so anything exposed as a PipeWire source works."
+    },
+    {
+      "title": "Still a research project",
+      "body": "Nothing past the survey has run. The two hard questions are how a trigger event reaches Linux and whether an open model can run on the AOP. A userspace detector on the `lpai` PCM is the fallback and costs main-processor time."
+    }
+  ],
+  "rules": [
+    "Do not install, reboot or write hardware registers without being asked.",
+    "State the measurement and its error; mark anything unverified.",
+    "Apple's text and models are not copied into the repo; notes are paraphrased and checked against the source.",
+    "Search-engine summaries are leads, not sources: the page, the driver or the machine decides.",
+    "The repo is SHA-1; GitHub does not take SHA-256."
+  ],
+  "unknowns": [
+    "What `voice_trigger_channel` selects, and how a trigger event reaches the main processor.",
+    "Whether the firmware's trigger controller runs a detector without a model from the host.",
+    "Whether an open wake-word model can run on the AOP at all.",
+    "The format and level of `lpai` audio, and its power cost awake and in sleep.",
+    "Whether the driver source surveyed is identical to the loaded 7.3.0-port+ modules."
+  ],
+  "upstream": [],
+  "credits": [
+    {
+      "who": "Asahi Linux contributors",
+      "how": "The AOP driver (`aop.rs`, `aop_ring.rs`, `aop_audio.rs`) and the reverse engineering of the AOP's RTKit and EPIC protocols that this work reads. Code keeps their authorship."
+    },
+    {
+      "who": "Apple Siri Team",
+      "how": "[Hey Siri: An On-device DNN-powered Voice Trigger](https://machinelearning.apple.com/research/hey-siri), the public description of the two-pass design. Cited and paraphrased, not copied."
+    },
+    {
+      "who": "wombatoperator",
+      "how": "[omarchy-voice](https://github.com/wombatoperator/omarchy-voice) (MIT), the assistant this path is meant to start."
+    }
+  ]
+}

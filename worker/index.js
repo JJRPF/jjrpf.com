@@ -1,14 +1,14 @@
 // Serves the static site, plus one small API for the status message on each
-// project page (/S2R/ and /GPU/).
+// project page (/S2R/, /GPU/ and /AOP/).
 //
 //   GET    /api/s2r-message   -> {"text": "...", "updated": "ISO time" | null}
 //   PUT    /api/s2r-message   -> set it; body is plain text or {"text": "..."}
 //   DELETE /api/s2r-message   -> clear it
 //
-// The same for /api/gpu-message. PUT and DELETE need
+// The same for /api/gpu-message and /api/aop-message. PUT and DELETE need
 // "Authorization: Bearer <STATUS_TOKEN>", a Worker secret. A message can also be
 // edited by hand in the Cloudflare dashboard (KV namespace jjrpf-com-status,
-// keys s2r-message and gpu-message); that just has no timestamp.
+// keys s2r-message, gpu-message and aop-message); that just has no timestamp.
 //
 // /S2R/worklog and everything under it is the S2R work log viewer, for people
 // and agents (worker/worklog.js).
@@ -19,11 +19,12 @@ import { BASE as WORKLOG, handleWorklog } from './worklog.js';
 const MESSAGES = new Map([
   ['/api/s2r-message', 's2r-message'],
   ['/api/gpu-message', 'gpu-message'],
+  ['/api/aop-message', 'aop-message'],
 ]);
 
 // Page folders and their canonical spelling. A request that differs only in
 // letter case (/gpu, /Gpu/, /s2r/index.html) is redirected to the canonical one.
-const PAGES = ['S2R', 'GPU'];
+const PAGES = ['S2R', 'GPU', 'AOP'];
 const CANON = new Map(PAGES.map((p) => [p.toLowerCase(), p]));
 const MAX = 280;
 
