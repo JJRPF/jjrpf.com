@@ -89,10 +89,10 @@
         "\"Hey Aurora\" run 3 on the AOP: 4/8 unseen TTS through the speakers, 0/3 controls; owner: works 50-75%",
         "Owner's 30 takes; run 4 (with them): about 3x fewer false alarms at equal recall; owner: \"pretty good\"",
         "`aopww`: any phrase to an installed model, scriptable with --json for agents",
-        "Apple's model is not used or shipped: our models are trained from scratch"
+        "Apple's model is not used or shipped: our models are trained from scratch",
+        "\"Hey Omarchy\" from the bare phrase with `aopww`: 33 min; recall 0.74 on the test stream; 4/6 on the AOP, 0/6 near misses"
       ],
       "next": [
-        "A second phrase end to end with the tool (\"Hey Omarchy\", building)",
         "More of the owner's takes in the styles that miss most (quick, casual)"
       ],
       "gate": "A phrase of our choice fires on the AOP for the owner, with few false alarms."
