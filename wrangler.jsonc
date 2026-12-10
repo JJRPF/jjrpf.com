@@ -11,7 +11,9 @@
   },
   // Holds the short status messages on /S2R/, /GPU/ and /AOP/ (keys: s2r-message, gpu-message, aop-message).
   "kv_namespaces": [
-    { "binding": "STATUS", "id": "8d2e3757582940dba3f82cd7444f41ed" }
+    { "binding": "STATUS", "id": "8d2e3757582940dba3f82cd7444f41ed" },
+    // The AOP wake-word model library on /AOP/models/ (worker/models.js). Reviewed with STATUS_TOKEN.
+    { "binding": "MODELS", "id": "4a32caeb4149405e82f75e3a79765144" }
   ],
   // Required by `wrangler preview`, which non-production branch builds run.
   "previews": {}

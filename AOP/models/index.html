@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wake word library: models for the Always-On Processor | Justin Pfister</title>
+<meta name="description" content="Download wake words for the Apple Silicon Always-On Processor under Linux, and share your own.">
+<meta property="og:title" content="Wake word library">
+<meta property="og:description" content="Download wake words for the Always-On Processor, and share your own.">
+<link rel="canonical" href="https://jjrpf.com/AOP/models/">
+<meta property="og:url" content="https://jjrpf.com/AOP/models/">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='4' width='10' height='24' rx='1.5' fill='%23F2C12E'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/AOP/sub.css">
+<style>
+  .models { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .models > li { padding: 1.1rem 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; align-items: start; scroll-margin-top: 4.5rem; }
+  .models > li:target { background: linear-gradient(90deg, var(--surface), transparent); box-shadow: -0.75rem 0 0 var(--surface); }
+  .models h3 { margin: 0; font-size: 1.25rem; }
+  .models .meta { color: var(--muted); font-size: 0.9rem; margin: 0.1rem 0 0; }
+  .models .desc { margin: 0.45rem 0 0; grid-column: 1 / -1; white-space: pre-line; }
+  .models .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+  .models .cmd { grid-column: 1 / -1; margin: 0.6rem 0 0; }
+  .btn { display: inline-flex; align-items: center; min-height: 2.6rem; padding: 0 1rem; border-radius: 8px; font-family: inherit; font-weight: 700; font-size: 0.95rem; line-height: 1; text-decoration: none; cursor: pointer; border: 1.5px solid var(--moss); background: var(--moss); color: var(--bg); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--moss); }
+  .btn.warn { background: transparent; color: var(--rust); border-color: var(--rust); }
+  .btn[disabled] { opacity: 0.5; cursor: progress; }
+  .empty { color: var(--muted); padding: 1.25rem 0; }
+  form.up { display: grid; gap: 1rem; max-width: 36rem; }
+  form.up label { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.95rem; }
+  form.up label span.h { font-weight: 400; color: var(--muted); font-size: 0.88rem; }
+  form.up input[type=text], form.up select, form.up textarea, form.up input[type=file], form.up input[type=password] {
+    font-family: inherit; font-size: 1rem; line-height: 1.4; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line); border-radius: 8px; padding: 0.6rem 0.7rem; width: 100%;
+  }
+  form.up textarea { min-height: 5.5rem; resize: vertical; }
+  form.up .check { display: grid; grid-template-columns: auto 1fr; gap: 0.6rem; align-items: start; font-weight: 400; }
+  form.up .check input { width: 1.2rem; height: 1.2rem; margin-top: 0.2rem; accent-color: var(--moss); }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .msg { min-height: 1.5rem; margin: 0; font-weight: 700; }
+  .msg.err { color: var(--rust); }
+  .msg.ok { color: var(--moss); }
+  #review[hidden] { display: none; }
+  @media (max-width: 600px) { .models > li { grid-template-columns: 1fr; } .models .actions { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="crumbs"><a href="/">Justin Pfister</a><a href="/AOP/">The Always-On Processor</a><span>Wake word library</span></div>
+    <h1><span class="mark" aria-hidden="true"></span>Wake word library</h1>
+    <p class="intro">Wake words for the Always-On Processor, made with <code>aopww</code> and shared by the people who made them. Download one, install it with one command, or share your own.</p>
+  </div>
+</header>
+
+<nav class="jump" aria-label="Sections">
+  <div class="wrap"><a href="#browse">Browse</a><a href="#use">Install one</a><a href="#share">Share yours</a></div>
+</nav>
+
+<main class="wrap">
+
+<section id="browse">
+  <h2>Browse</h2>
+  <p class="lede">Every model here was looked at before it was listed. Each is one 40 KiB file; it holds network weights, never audio.</p>
+  <ul class="models" id="list" aria-live="polite"><li class="empty">Loading…</li></ul>
+</section>
+
+<section id="use">
+  <h2>Install one</h2>
+  <p class="lede">Download the model and its details into one folder, then install the model file. aopww reads the phrase from <code>model.json</code> beside it.</p>
+  <div class="term"><pre><span class="p">$ </span>curl -LO https://jjrpf.com/api/models/<span id="ex-id">ID</span>/model.bin
+<span class="p">$ </span>curl -LO https://jjrpf.com/api/models/<span id="ex-id2">ID</span>/model.json
+<span class="p">$ </span>aopww install model.bin</pre></div>
+  <p class="note">Needs the AOP voice trigger in your kernel and aop-wakeword; the <a href="/AOP/guide/">guide</a> has the setup. “Hey Aurora” already ships with aop-wakeword: <code>aopww install hey-aurora</code>.</p>
+</section>
+
+<section id="share">
+  <h2>Share yours</h2>
+  <p class="lede">Your build’s model is <code>~/.local/share/aopww/projects/&lt;name&gt;/runs/&lt;n&gt;/model.bin</code> (<code>aopww status &lt;name&gt;</code> shows the run). It is listed after a quick review; up to five uploads a day.</p>
+  <form class="up" id="up" novalidate>
+    <label>Model file <input type="file" name="file" accept=".bin,application/octet-stream" required></label>
+    <label>Phrase <span class="h">What it listens for, as you would write it.</span><input type="text" name="phrase" maxlength="60" required placeholder="Hey Computer"></label>
+    <label>Your name or handle <span class="h">Optional; shown with the model.</span><input type="text" name="author" maxlength="60" autocomplete="nickname"></label>
+    <label>License <select name="license" required>
+      <option value="CC0-1.0">CC0 1.0: anyone may use it, no conditions</option>
+      <option value="CC-BY-4.0">CC BY 4.0: anyone may use it, crediting you</option>
+      <option value="MIT">MIT</option>
+    </select></label>
+    <label>About it <span class="h">Optional: how well it works, accents it was tried with, anything to know.</span><textarea name="description" maxlength="600"></textarea></label>
+    <label>How it was trained <span class="h">Optional: the voices, whether your own takes are in it.</span><textarea name="training" maxlength="600"></textarea></label>
+    <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I may share this model under the license above, and every voice in its training, mine included, was used with consent and on terms that allow it.</span></label>
+    <div><button class="btn" type="submit">Upload for review</button></div>
+    <p class="msg" id="up-msg" role="status"></p>
+  </form>
+</section>
+
+<section id="review" hidden>
+  <h2>Review</h2>
+  <form class="up" id="tok-form">
+    <label>Token <input type="password" name="token" autocomplete="off"></label>
+    <div><button class="btn" type="submit">Show waiting models</button></div>
+  </form>
+  <ul class="models" id="pending"></ul>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Justin Pfister, New Hampshire</span> · <a href="/AOP/">The Always-On Processor</a> · <a href="/AOP/guide/">Guide</a> · <a href="https://github.com/JJRPF/aop-wakeword">GitHub</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const API = '/api/models';
+  const LICENSE = { 'CC0-1.0': 'CC0 1.0', 'CC-BY-4.0': 'CC BY 4.0', 'MIT': 'MIT' };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const day = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
+  const okId = (id) => typeof id === 'string' && /^[a-z0-9]{10}$/.test(id);
+
+  function item(m, review) {
+    const li = el('li');
+    if (!okId(m.id)) return null;
+    li.id = m.id;
+    const head = el('div');
+    head.append(el('h3', null, String(m.phrase || '')));
+    const bits = [m.author ? 'by ' + m.author : '', LICENSE[m.license] || '', typeof m.threshold === 'number' ? 'threshold ' + m.threshold.toFixed(2) : '', day(m.created)].filter(Boolean);
+    head.append(el('p', 'meta', bits.join(' · ')));
+    li.append(head);
+    const act = el('div', 'actions');
+    if (review) {
+      for (const [what, cls] of [['approve', 'btn'], ['reject', 'btn warn']]) {
+        const b = el('button', cls, what === 'approve' ? 'Approve' : 'Reject');
+        b.type = 'button';
+        b.onclick = async () => {
+          b.disabled = true;
+          const r = await fetch(`${API}/${m.id}/${what}`, { method: 'POST', headers: { authorization: 'Bearer ' + token } });
+          if (r.ok) li.remove(); else { b.disabled = false; b.textContent = 'Failed'; }
+        };
+        act.append(b);
+      }
+      const dl = el('a', 'btn ghost', 'Download'); dl.href = `${API}/${m.id}/model.bin`; act.append(dl);
+      li.append(act);
+      detail(m.id, li);
+    } else {
+      const dl = el('a', 'btn', 'Download'); dl.href = `${API}/${m.id}/model.bin`; dl.setAttribute('download', '');
+      const share = el('button', 'btn ghost', 'Copy link'); share.type = 'button';
+      share.onclick = async () => {
+        const url = `${location.origin}/AOP/models/#${m.id}`;
+        try { await navigator.clipboard.writeText(url); share.textContent = 'Copied'; } catch { location.hash = m.id; }
+        setTimeout(() => { share.textContent = 'Copy link'; }, 1600);
+      };
+      act.append(dl, share);
+      li.append(act);
+      const more = el('button', 'btn ghost', 'Details'); more.type = 'button';
+      more.onclick = () => { more.remove(); detail(m.id, li); };
+      act.append(more);
+    }
+    return li;
+  }
+
+  async function detail(id, li) {
+    const r = await fetch(`${API}/${id}`, token ? { headers: { authorization: 'Bearer ' + token } } : {});
+    if (!r.ok) return;
+    const m = await r.json();
+    if (m.description) li.append(el('p', 'desc', m.description));
+    if (m.training) li.append(el('p', 'desc', 'Training: ' + m.training));
+    if (m.sha256) li.append(el('p', 'meta desc', 'SHA-256 ' + m.sha256));
+  }
+
+  async function load() {
+    const list = document.getElementById('list');
+    try {
+      const r = await fetch(API);
+      const { models } = await r.json();
+      list.replaceChildren();
+      for (const m of models || []) { const li = item(m, false); if (li) list.append(li); }
+      if (!list.children.length) list.append(el('li', 'empty', 'Nothing shared yet. Yours could be the first.'));
+      const first = (models || []).find((m) => okId(m.id));
+      if (first) { document.getElementById('ex-id').textContent = first.id; document.getElementById('ex-id2').textContent = first.id; }
+      const want = location.hash.slice(1);
+      if (okId(want)) {
+        const t = document.getElementById(want);
+        if (t) { t.scrollIntoView(); const b = t.querySelector('.actions button:last-child'); if (b && b.textContent === 'Details') b.click(); }
+      }
+    } catch {
+      list.replaceChildren(el('li', 'empty', 'The library could not be loaded. Try again in a moment.'));
+    }
+  }
+
+  const form = document.getElementById('up'), msg = document.getElementById('up-msg');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    msg.className = 'msg'; msg.textContent = '';
+    const f = form.file.files[0];
+    if (!f) { msg.className = 'msg err'; msg.textContent = 'Attach the model file.'; return; }
+    if (f.size !== 40960) { msg.className = 'msg err'; msg.textContent = 'That is not a wake word model: aopww models are exactly 40 KiB.'; return; }
+    if (form.phrase.value.trim().length < 2) { msg.className = 'msg err'; msg.textContent = 'Name the phrase it listens for.'; return; }
+    if (!form.consent.checked) { msg.className = 'msg err'; msg.textContent = 'Tick the box to confirm you may share it.'; return; }
+    const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      const r = await fetch(API, { method: 'POST', body: new FormData(form) });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) { msg.className = 'msg ok'; msg.textContent = 'Thanks. It is listed once it has been reviewed.'; form.reset(); }
+      else { msg.className = 'msg err'; msg.textContent = typeof body.error === 'string' ? body.error.slice(0, 200) : 'The upload failed.'; }
+    } catch { msg.className = 'msg err'; msg.textContent = 'The upload failed; check your connection.'; }
+    btn.disabled = false;
+  });
+
+  // Review: /AOP/models/?review shows a token field; the token stays in this tab only.
+  let token = sessionStorage.getItem('models-token') || '';
+  if (new URLSearchParams(location.search).has('review')) {
+    const sec = document.getElementById('review'); sec.hidden = false;
+    const tf = document.getElementById('tok-form');
+    const show = async () => {
+      const out = document.getElementById('pending');
+      const r = await fetch(`${API}?status=pending`, { headers: { authorization: 'Bearer ' + token } });
+      if (!r.ok) { out.replaceChildren(el('li', 'empty', 'Bad token.')); return; }
+      const { models } = await r.json();
+      out.replaceChildren();
+      for (const m of models || []) { const li = item(m, true); if (li) out.append(li); }
+      if (!out.children.length) out.append(el('li', 'empty', 'Nothing waiting.'));
+    };
+    tf.addEventListener('submit', (e) => { e.preventDefault(); token = tf.token.value; sessionStorage.setItem('models-token', token); show(); });
+    if (token) show();
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

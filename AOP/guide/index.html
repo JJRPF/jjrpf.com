@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guide: a wake word on the Always-On Processor | Justin Pfister</title>
+<meta name="description" content="Set up the AOP wake word on an Apple Silicon Mac under Aurora Silicon Linux: install Hey Aurora, check it, make your own, and start Omarchy Voice with it.">
+<meta property="og:title" content="Guide: a wake word on the Always-On Processor">
+<meta property="og:description" content="Install Hey Aurora, check it, make your own wake word, and start Omarchy Voice with it.">
+<link rel="canonical" href="https://jjrpf.com/AOP/guide/">
+<meta property="og:url" content="https://jjrpf.com/AOP/guide/">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://jjrpf.com/AOP/guide/aopww-tui.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='4' width='10' height='24' rx='1.5' fill='%23F2C12E'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/AOP/sub.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="crumbs"><a href="/">Justin Pfister</a><a href="/AOP/">The Always-On Processor</a><span>Guide</span></div>
+    <h1><span class="mark" aria-hidden="true"></span>Say “Hey Aurora”</h1>
+    <p class="intro">The M2 Pro’s Always-On Processor can listen for a wake word while the main CPU idles, and even while the Mac sleeps. This guide installs the ready-made “Hey Aurora”, checks that it works, makes your own, and hooks it to Omarchy Voice.</p>
+  </div>
+</header>
+
+<nav class="jump" aria-label="Sections">
+  <div class="wrap">
+    <a href="#upstream">Upstream</a><a href="#install">Install</a><a href="#check">Check</a><a href="#watch">Watch</a><a href="#own">Your own</a><a href="#omarchy">Omarchy Voice</a><a href="#privacy">Privacy</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section id="upstream">
+  <h2>Where it stands upstream</h2>
+  <p class="lede">Everything here is offered to Aurora Silicon as three separate pieces. Until they are merged, the kernel part means building a kernel yourself; the rest already works from source.</p>
+  <div class="scroll">
+  <table class="stack">
+    <thead><tr><th>Piece</th><th>What it does</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Piece">Kernel driver</td><td data-l="Does">The voice trigger in <code>aop.ko</code>: loads a model into the AOP, keeps it armed across sleep, and reports detections at <code>/dev/aop-voicetrigger</code>.</td><td data-l="Status">Tested on an M2 Pro (j414s), including wake from sleep; pull request being prepared.</td></tr>
+      <tr><td data-l="Piece">aop-wakeword</td><td data-l="Does">The listener, a second check on the CPU that rejects most false wakes, the <code>aopww</code> tool that makes and installs wake words, and a ready-made “Hey Aurora”.</td><td data-l="Status">Public, MIT: <a href="https://github.com/JJRPF/aop-wakeword">github.com/JJRPF/aop-wakeword</a>. Proposed as an Aurora Silicon repository.</td></tr>
+      <tr><td data-l="Piece">Package</td><td data-l="Does"><code>aurora-aop-wakeword</code> for Aurora’s package repository.</td><td data-l="Status">Recipe ready; proposed after the kernel driver.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">The <a href="/AOP/">project page</a> has the full tracker: what was reverse-engineered, what was measured, and what is left.</p>
+</section>
+
+<section id="install">
+  <h2>Install “Hey Aurora”</h2>
+  <p class="lede">You need a kernel with the voice trigger (<code>ls /dev/aop-voicetrigger</code> shows it) and aop-wakeword.</p>
+  <ol class="steps">
+    <li>
+      <h3>Get aop-wakeword</h3>
+      <p>Once the package lands it is <code>sudo pacman -S aurora-aop-wakeword</code>. Until then, from source:</p>
+      <div class="term"><pre><span class="p">$ </span>git clone https://github.com/JJRPF/aop-wakeword
+<span class="p">$ </span>cd aop-wakeword
+<span class="p">$ </span>./setup.sh --system   <span class="c"># the runtime (sudo), the session service, and the trainer (~500 MB)</span></pre></div>
+    </li>
+    <li>
+      <h3>Turn on the ready-made wake word</h3>
+      <p>It ships with the package but stays off until you pick it.</p>
+      <div class="term"><pre><span class="p">$ </span>aopww install hey-aurora</pre></div>
+      <p>The model goes to the AOP straight away and again at every boot. <code>aopww uninstall</code> turns it off; <code>aopww list</code> shows the ready-made ones and any you made.</p>
+    </li>
+  </ol>
+</section>
+
+<section id="check">
+  <h2>Check that it listens</h2>
+  <div class="term"><pre><span class="p">$ </span>aopww status
+interface: /dev/aop-voicetrigger
+active_wake_word: {"phrase": "Hey Aurora", "slug": "hey-aurora", "threshold": 0.9, ...}
+aop_state: listening
+listener: active
+recent_detections: []
+wakes_from_sleep: True</pre></div>
+  <p>Say “Hey Aurora” from where you normally sit. A small “Heard” notification appears, and <code>recent_detections</code> lists it. <code>aopww sleep-wake</code> puts the Mac to sleep and tells you whether the wake word woke it.</p>
+  <div class="callout"><p><strong>Nothing heard?</strong> <code>journalctl --user -u aop-wakeword -e</code> shows what the listener saw: every detection, and why the second check turned one down.</p></div>
+</section>
+
+<section id="watch">
+  <h2>Watch it work</h2>
+  <p class="lede">Run <code>aopww</code> with no arguments for a live view: your microphone’s level, the sound’s spectrogram, and the score the AOP’s first pass gives it against the threshold.</p>
+  <figure>
+    <img src="/AOP/guide/aopww-tui.webp" width="1400" height="852" loading="lazy" alt="The aopww terminal app on its Live tab: Hey Aurora armed at threshold 0.90, the AOP listening, microphone levels, a waveform, a mel spectrogram, and the decoder score plotted under the threshold line.">
+    <figcaption>The Live tab in a quiet room. Other tabs list your wake words, train new ones and show the log. <kbd>space</kbd> freezes the view; <kbd>+</kbd> and <kbd>−</kbd> try another threshold.</figcaption>
+  </figure>
+</section>
+
+<section id="own">
+  <h2>Make your own wake word</h2>
+  <p class="lede">Any short phrase works; three or four syllables with clear consonants work best, said after a short pause. A build takes about 35 minutes on an M2 Pro.</p>
+  <ol class="steps">
+    <li><h3>Set up the trainer</h3><p>A Python environment and the synthetic voices it learns from, once (about 500 MB). Already done if you installed from source with <code>setup.sh</code>.</p><div class="term"><pre><span class="p">$ </span>aopww setup</pre></div></li>
+    <li><h3>Build it</h3><p>Generates thousands of clips of the phrase and of near misses (“Hey Computers”, other assistants’ wake words), trains, picks a threshold and puts the model on the AOP.</p><div class="term"><pre><span class="p">$ </span>aopww build "Hey Computer" --install</pre></div></li>
+    <li><h3>Add your own voice</h3><p>Optional, and worth it: about twenty takes of you saying it (three or four minutes), then train again.</p><div class="term"><pre><span class="p">$ </span>aopww record hey-computer
+<span class="p">$ </span>aopww build hey-computer --install</pre></div><p>Then share it in the <a href="/AOP/models/">model library</a> if you like.</p></li>
+  </ol>
+</section>
+
+<section id="omarchy">
+  <h2>Start Omarchy Voice with it</h2>
+  <p class="lede">On a detection the listener runs Omarchy’s <code>wake-word</code> hook, so any assistant can hook in. <strong>omarchy-aop-voice</strong> hooks in Omarchy Voice: saying the wake word starts voice mode the way <kbd>Super</kbd>+<kbd>D</kbd> does.</p>
+  <ul>
+    <li>It never starts voice mode while the screen is locked, or while it already runs.</li>
+    <li><code>MODE=once</code> in <code>~/.config/omarchy/aop-voice.conf</code> listens for one turn instead of a whole conversation.</li>
+    <li>A bar widget shows whether the AOP listens, flashes when it hears you, and switches listening off with a click.</li>
+  </ul>
+  <figure>
+    <img src="/AOP/guide/bar-states.webp" width="420" height="136" loading="lazy" alt="The bar widget in three states: an ear (listening), a struck-through ear (off), and a speaking person in the accent colour (heard).">
+    <figcaption>Listening, off, heard.</figcaption>
+  </figure>
+  <p class="note">Omarchy Voice needs its voice model first: <code>omarchy voice setup</code>. omarchy-aop-voice is published alongside the upstream proposal.</p>
+</section>
+
+<section id="privacy">
+  <h2>Privacy</h2>
+  <p>The AOP compares sound with the model on the chip itself; it keeps nothing and sends nothing anywhere.</p>
+  <p>The second check is the one exception. While the Mac is awake, the listener keeps the last 10 seconds of the low-power microphone in memory, and at each detection scores those seconds again on the CPU. It records only while the kernel shows the orange microphone indicator for that microphone, and the audio is never written to disk. <code>AOP_WAKEWORD_CHECK=off</code> turns it off (<code>systemctl --user edit aop-wakeword</code>).</p>
+  <p>Takes you record for a wake word of your own stay in <code>~/.local/share/aopww</code>; the models hold no audio, only network weights.</p>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Justin Pfister, New Hampshire</span> · <a href="/AOP/">The Always-On Processor</a> · <a href="/AOP/models/">Model library</a> · <a href="https://github.com/JJRPF/aop-wakeword">GitHub</a>
+  </div>
+</footer>
+</body>
+</html>

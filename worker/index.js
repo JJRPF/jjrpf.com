@@ -12,8 +12,12 @@
 //
 // /S2R/worklog and everything under it is the S2R work log viewer, for people
 // and agents (worker/worklog.js).
+//
+// /api/models is the AOP wake-word model library (worker/models.js), shown on
+// /AOP/models/.
 
 import { BASE as WORKLOG, handleWorklog } from './worklog.js';
+import { BASE as MODELS, handleModels } from './models.js';
 
 // API path -> KV key
 const MESSAGES = new Map([
@@ -82,6 +86,7 @@ export default {
     const url = new URL(request.url);
     const key = MESSAGES.get(url.pathname);
     if (key) return message(request, env, key);
+    if (url.pathname === MODELS || url.pathname.startsWith(MODELS + '/')) return handleModels(request, env);
 
     const [, first = '', ...rest] = url.pathname.split('/');
     const canon = CANON.get(first.toLowerCase());
