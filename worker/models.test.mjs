@@ -1,11 +1,34 @@
 // Tests for worker/models.js. Run: node --test worker/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { timingSafeEqual } from 'node:crypto';
 import { validate, handleModels, slug } from './models.js';
+import { resetKeys } from './access.js';
+import { uploadEmail } from './notify.js';
 
-// The Workers runtime has crypto.subtle.timingSafeEqual; Node has it in node:crypto.
-if (!crypto.subtle.timingSafeEqual) crypto.subtle.timingSafeEqual = (a, b) => timingSafeEqual(a, b);
+// Cloudflare Access, faked: a team signing key whose public half the certs endpoint serves, and every
+// request this Worker makes recorded (the certs fetch and Resend's API).
+const TEAM = 'jjrpf.cloudflareaccess.com', AUD = 'aud-tag-123';
+const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const jwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' };
+const other = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const sent = [];
+globalThis.fetch = async (url, init = {}) => {
+  sent.push({ url: String(url), init });
+  if (String(url) === `https://${TEAM}/cdn-cgi/access/certs`) return Response.json({ keys: [jwk] });
+  if (String(url) === 'https://api.resend.com/emails') return Response.json({ id: 'mail' });
+  return new Response('no', { status: 404 });
+};
+const b64 = (u8) => Buffer.from(u8).toString('base64url');
+async function token(claims = {}, key = pair.privateKey, kid = 'k1') {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', kid, typ: 'JWT' })));
+  const body = b64(new TextEncoder().encode(JSON.stringify({ aud: [AUD], email: 'hey@jjrpf.com', exp: now + 600,
+    iat: now, iss: `https://${TEAM}`, ...claims })));
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${head}.${body}`)));
+  return `${head}.${body}.${b64(sig)}`;
+}
 
 // A minimal model with the CBLOB v1 layout validate() checks (not a working wake word).
 function blob({ size = 0xA000, threshold = 0.9, rate = 16000, magic = 'CBLOBv1\n' } = {}) {
@@ -33,7 +56,8 @@ class KV {
   }
 }
 
-const env = () => ({ MODELS: new KV(), STATUS_TOKEN: 'sekret' });
+const env = (extra = {}) => ({ MODELS: new KV(), ACCESS_TEAM: TEAM, ACCESS_AUD: AUD,
+  REVIEWERS: 'jjrpfister@gmail.com, hey@jjrpf.com', ...extra });
 const req = (path, init = {}) => new Request('https://jjrpf.com' + path, init);
 function form(fields, file = blob()) {
   const f = new FormData();
@@ -45,7 +69,9 @@ function form(fields, file = blob()) {
 }
 const post = (e, f, ip = '1.2.3.4') => handleModels(req('/api/models', { method: 'POST', body: f,
   headers: { 'cf-connecting-ip': ip } }), e);
-const auth = { authorization: 'Bearer sekret' };
+const signedIn = async (claims) => ({ 'cf-access-jwt-assertion': await token(claims) });
+const review = async (e, path = '', method = 'GET', claims, extra = {}) => handleModels(req('/api/models/review' + path,
+  { method, headers: { ...(await signedIn(claims)), ...(method === 'POST' ? { origin: 'https://jjrpf.com' } : {}), ...extra } }), e);
 
 test('validate accepts the layout and reads the threshold', () => {
   assert.deepEqual(validate(blob({ threshold: 1.25 })), { threshold: 1.25 });
@@ -68,18 +94,25 @@ test('an upload waits for review, then is listed and downloadable', async () => 
   const { id, status } = await r.json();
   assert.equal(status, 'pending');
   assert.deepEqual((await (await handleModels(req('/api/models'), e)).json()).models, []);
+  assert.deepEqual((await (await handleModels(req('/api/models?status=pending'), e)).json()).models, []);
   assert.equal((await handleModels(req(`/api/models/${id}`), e)).status, 404);
-  assert.equal((await handleModels(req('/api/models?status=pending'), e)).status, 401);
-  const q = await (await handleModels(req('/api/models?status=pending', { headers: auth }), e)).json();
-  assert.equal(q.models[0].id, id);
+  assert.equal((await handleModels(req(`/api/models/${id}/model.bin`), e)).status, 404);
 
-  assert.equal((await handleModels(req(`/api/models/${id}/approve`, { method: 'POST' }), e)).status, 401);
-  assert.equal((await handleModels(req(`/api/models/${id}/approve`, { method: 'POST', headers: auth }), e)).status, 200);
+  const q = await (await review(e)).json();
+  assert.equal(q.reviewer, 'hey@jjrpf.com');
+  assert.equal(q.pending[0].id, id);
+  assert.equal(q.pending[0].description, 'Mine');
+  const pbin = await review(e, `/${id}/model.bin`);
+  assert.equal(pbin.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await pbin.arrayBuffer()).byteLength, 0xA000);
+
+  assert.equal((await review(e, `/${id}/approve`, 'POST')).status, 200);
   const listed = (await (await handleModels(req('/api/models'), e)).json()).models;
   assert.equal(listed.length, 1);
   assert.equal(listed[0].phrase, 'Hey Aurora');
   const meta = await (await handleModels(req(`/api/models/${id}`), e)).json();
   assert.equal(meta.ip, undefined);
+  assert.equal(meta.approved_by, undefined);                    // the reviewer's email stays private
   assert.equal(meta.download, `https://jjrpf.com/api/models/${id}/model.bin`);
   const bin = await handleModels(req(`/api/models/${id}/model.bin`), e);
   assert.equal(bin.headers.get('content-disposition'), 'attachment; filename="hey-aurora.bin"');
@@ -87,6 +120,69 @@ test('an upload waits for review, then is listed and downloadable', async () => 
   const side = await (await handleModels(req(`/api/models/${id}/model.json`), e)).json();
   assert.equal(side.threshold, 0.9);
   assert.equal(side.slug, 'hey-aurora');
+  assert.equal((await (await review(e)).json()).approved[0].id, id);
+});
+
+test('review needs a valid Access token for a listed reviewer', async () => {
+  const e = env();
+  const { id } = await (await post(e, form({}))).json();
+  const status = async (headers) => (await handleModels(req('/api/models/review', { headers }), e)).status;
+  assert.equal(await status({}), 401);                                                    // not through Access
+  assert.equal(await status({ 'cf-access-jwt-assertion': 'not.a.jwt' }), 401);
+  assert.equal(await status(await signedIn({ email: 'someone@else.com' })), 403);
+  assert.equal(await status(await signedIn({ email: 'JJRPFister@gmail.com' })), 200);     // case does not matter
+  assert.equal(await status(await signedIn({ aud: ['another-app'] })), 401);
+  assert.equal(await status(await signedIn({ iss: 'https://evil.cloudflareaccess.com' })), 401);
+  assert.equal(await status(await signedIn({ exp: Math.floor(Date.now() / 1000) - 5 })), 401);
+  assert.equal(await status({ 'cf-access-jwt-assertion': await token({}, other.privateKey) }), 401);   // forged
+  assert.equal(await status({ 'cf-access-jwt-assertion': await token({}, pair.privateKey, 'k9') }), 401);
+  const unsigned = (await token()).split('.').slice(0, 2).join('.') + '.';
+  assert.equal(await status({ 'cf-access-jwt-assertion': unsigned }), 401);
+
+  // Without Access set up nobody gets in, token or not.
+  for (const missing of [{ ACCESS_TEAM: '' }, { ACCESS_AUD: '' }, { REVIEWERS: '' }]) {
+    const r = await handleModels(req('/api/models/review', { headers: await signedIn() }), env(missing));
+    assert.equal(r.status, 503);
+  }
+  // The old token routes are gone.
+  assert.equal((await handleModels(req(`/api/models/${id}/approve`, { method: 'POST',
+    headers: { authorization: 'Bearer anything' } }), e)).status, 405);
+  // A change must come from the site's own page.
+  assert.equal((await review(e, `/${id}/approve`, 'POST', undefined, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await handleModels(req(`/api/models/review/${id}/approve`, { method: 'POST',
+    headers: await signedIn() }), e)).status, 403);
+  assert.equal((await review(e)).status, 200);
+  assert.equal((await (await review(e)).json()).pending.length, 1);
+});
+
+test('the certs are fetched once and refetched for an unknown key', async () => {
+  resetKeys();
+  const before = sent.filter((s) => s.url.endsWith('/certs')).length;
+  const e = env();
+  await review(e); await review(e);
+  assert.equal(sent.filter((s) => s.url.endsWith('/certs')).length, before + 1);
+});
+
+test('an upload emails the reviewer a link, as plain text', async () => {
+  const e = env({ RESEND_API_KEY: 're_test', REVIEW_EMAIL: 'hey@jjrpf.com' });
+  const before = sent.length;
+  const r = await post(e, form({ phrase: 'Hey <b>Bold</b>', description: '<img src=x onerror=alert(1)>' }));
+  const { id } = await r.json();
+  const mails = sent.slice(before).filter((s) => s.url === 'https://api.resend.com/emails');
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].init.headers.authorization, 'Bearer re_test');
+  const mail = JSON.parse(mails[0].init.body);
+  assert.deepEqual(mail.to, ['hey@jjrpf.com']);
+  assert.equal(mail.from, 'AOP wake words <ai@jjrpf.com>');
+  assert.equal(mail.html, undefined);
+  assert.match(mail.text, new RegExp(`https://jjrpf.com/AOP/models/review/#${id}`));
+  assert.match(mail.subject, /Hey <b>Bold<\/b>/);
+
+  const quiet = env();                                   // no key: no email, the upload still works
+  const n = sent.length;
+  assert.equal((await post(quiet, form({}, blob({ threshold: 1.5 })))).status, 201);
+  assert.equal(sent.slice(n).filter((s) => s.url.includes('resend')).length, 0);
+  assert.match(uploadEmail({ id: 'x', phrase: 'a\nb', license: 'MIT' }, 'https://jjrpf.com', 'a@b').subject, /^Wake word to review: a b$/);
 });
 
 test('uploads need consent, a phrase, a license and a valid file', async () => {
@@ -114,10 +210,10 @@ test('at most five uploads a day from one address', async () => {
   assert.equal((await post(e, form({}, blob({ threshold: 2 })), '5.6.7.8')).status, 201);
 });
 
-test('reject removes it entirely', async () => {
+test('reject (and remove) deletes it entirely', async () => {
   const e = env();
   const { id } = await (await post(e, form({}))).json();
-  assert.equal((await handleModels(req(`/api/models/${id}/reject`, { method: 'POST', headers: auth }), e)).status, 200);
+  assert.equal((await review(e, `/${id}/reject`, 'POST')).status, 200);
   assert.equal(e.MODELS.m.size, 1);                       // only the rate-limit counter is left
   assert.equal((await post(e, form({}))).status, 201);     // and the file can come again
 });

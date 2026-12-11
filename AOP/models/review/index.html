@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Review: wake word library | Justin Pfister</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='11' y='4' width='10' height='24' rx='1.5' fill='%23F2C12E'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/AOP/sub.css">
+<style>
+  .who { color: var(--muted); font-size: 0.95rem; margin: 0.6rem 0 0; }
+  .counts { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 2rem 0 0; }
+  .counts a { text-decoration: none; color: inherit; }
+  .count { border: 1.5px solid var(--line); border-radius: 10px; padding: 0.7rem 1rem; min-width: 8rem; }
+  .count b { display: block; font-size: 1.8rem; line-height: 1.1; }
+  .count span { color: var(--muted); font-size: 0.9rem; }
+  .queue { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+  .queue > li { padding: 1.2rem 0; border-bottom: 1px solid var(--line); scroll-margin-top: 1.5rem; }
+  .queue > li:target { background: linear-gradient(90deg, var(--surface), transparent); box-shadow: -0.75rem 0 0 var(--surface); }
+  .queue .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; align-items: start; }
+  .queue h3 { margin: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
+  .queue .meta { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0 0; }
+  .queue dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0.8rem 0 0; font-size: 0.95rem; }
+  .queue dt { color: var(--muted); }
+  .queue dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .queue dd.mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
+  .btn { display: inline-flex; align-items: center; min-height: 2.6rem; padding: 0 1rem; border-radius: 8px; font-family: inherit; font-weight: 700; font-size: 0.95rem; line-height: 1; text-decoration: none; cursor: pointer; border: 1.5px solid var(--moss); background: var(--moss); color: var(--bg); }
+  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--moss); }
+  .btn.warn { background: transparent; color: var(--rust); border-color: var(--rust); }
+  .btn.warn.armed { background: var(--rust); color: var(--bg); }
+  .btn[disabled] { opacity: 0.5; cursor: progress; }
+  .empty { color: var(--muted); padding: 1.25rem 0; }
+  .msg { min-height: 1.5rem; margin: 0.5rem 0 0; font-weight: 700; }
+  .msg.err { color: var(--rust); }
+  .msg.ok { color: var(--moss); }
+  @media (max-width: 600px) { .queue .row { grid-template-columns: 1fr; } .actions { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="crumbs"><a href="/">Justin Pfister</a><a href="/AOP/">The Always-On Processor</a><a href="/AOP/models/">Wake word library</a><span>Review</span></div>
+    <h1><span class="mark" aria-hidden="true"></span>Review uploads</h1>
+    <p class="who" id="who">Checking who is signed in…</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+<div class="counts" id="counts" hidden>
+  <a class="count" href="#waiting"><b id="n-pending">0</b><span>waiting</span></a>
+  <a class="count" href="#listed"><b id="n-approved">0</b><span>listed</span></a>
+</div>
+<p class="msg" id="msg" role="status"></p>
+
+<section id="waiting">
+  <h2>Waiting for review</h2>
+  <p class="lede">Every model runs on someone's Always-On Processor. The file has already passed the format checks; look at who sent it, what it says it is, and how it was trained.</p>
+  <ul class="queue" id="pending" aria-live="polite"><li class="empty">Loading…</li></ul>
+</section>
+
+<section id="listed">
+  <h2>Listed</h2>
+  <ul class="queue" id="approved"><li class="empty">Loading…</li></ul>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="/AOP/models/">Wake word library</a> · <a href="/cdn-cgi/access/logout">Sign out</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const API = '/api/models/review';
+  const LICENSE = { 'CC0-1.0': 'CC0 1.0', 'CC-BY-4.0': 'CC BY 4.0', 'MIT': 'MIT' };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+  const when = (s) => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); };
+  const okId = (id) => typeof id === 'string' && /^[a-z0-9]{10}$/.test(id);
+  const msg = document.getElementById('msg');
+  const say = (text, ok) => { msg.className = 'msg ' + (ok ? 'ok' : 'err'); msg.textContent = text; };
+
+  async function act(id, what) {
+    const r = await fetch(`${API}/${id}/${what}`, { method: 'POST', credentials: 'same-origin' });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof body.error === 'string' ? body.error.slice(0, 200) : `Failed (${r.status}).`);
+    return body;
+  }
+
+  // A button that asks for a second click before it deletes, instead of a dialog.
+  function twoStep(label, armedLabel, run) {
+    const b = el('button', 'btn warn', label); b.type = 'button';
+    let armed = false, timer;
+    b.onclick = async () => {
+      if (!armed) { armed = true; b.classList.add('armed'); b.textContent = armedLabel; timer = setTimeout(() => { armed = false; b.classList.remove('armed'); b.textContent = label; }, 4000); return; }
+      clearTimeout(timer); b.disabled = true; await run(b);
+    };
+    return b;
+  }
+
+  function card(m, waiting) {
+    if (!okId(m.id)) return null;
+    const li = el('li'); li.id = m.id;
+    const row = el('div', 'row');
+    const head = el('div');
+    head.append(el('h3', null, m.phrase || '(no phrase)'));
+    const bits = [m.author ? 'by ' + m.author : '', LICENSE[m.license] || '', typeof m.threshold === 'number' ? 'threshold ' + m.threshold.toFixed(2) : '',
+                  (waiting ? 'sent ' : 'listed ') + when(waiting ? m.created : (m.approved || m.created))].filter(Boolean);
+    head.append(el('p', 'meta', bits.join(' · ')));
+    row.append(head);
+    const acts = el('div', 'actions');
+    const dl = el('a', 'btn ghost', 'Download'); dl.href = `${API}/${m.id}/model.bin`; dl.setAttribute('download', '');
+    if (waiting) {
+      const ok = el('button', 'btn', 'Approve'); ok.type = 'button';
+      ok.onclick = async () => {
+        ok.disabled = true;
+        try { await act(m.id, 'approve'); say(`Listed “${m.phrase}”.`, true); load(); }
+        catch (e) { ok.disabled = false; say(e.message); }
+      };
+      acts.append(ok, twoStep('Reject', 'Click to delete', async (b) => {
+        try { await act(m.id, 'reject'); say(`Rejected and deleted “${m.phrase}”.`, true); load(); }
+        catch (e) { b.disabled = false; say(e.message); }
+      }), dl);
+    } else {
+      const view = el('a', 'btn ghost', 'View'); view.href = `/AOP/models/#${m.id}`;
+      acts.append(view, dl, twoStep('Remove', 'Click to remove', async (b) => {
+        try { await act(m.id, 'remove'); say(`Removed “${m.phrase}” from the library.`, true); load(); }
+        catch (e) { b.disabled = false; say(e.message); }
+      }));
+    }
+    row.append(acts);
+    li.append(row);
+    if (waiting) {
+      const dl2 = el('dl');
+      const add = (k, v, cls) => { if (!v) return; dl2.append(el('dt', null, k)); dl2.append(el('dd', cls || null, v)); };
+      add('About it', m.description);
+      add('Training', m.training);
+      add('Size', m.size ? `${m.size} bytes` : '');
+      add('SHA-256', m.sha256, 'mono');
+      add('ID', m.id, 'mono');
+      li.append(dl2);
+    }
+    return li;
+  }
+
+  function fill(list, models, waiting, none) {
+    list.replaceChildren();
+    for (const m of models) { const c = card(m, waiting); if (c) list.append(c); }
+    if (!list.children.length) list.append(el('li', 'empty', none));
+  }
+
+  async function load() {
+    const who = document.getElementById('who');
+    let r;
+    try { r = await fetch(API, { credentials: 'same-origin' }); }
+    catch { who.textContent = 'The review API could not be reached. Try again in a moment.'; return; }
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      who.textContent = typeof body.error === 'string' ? body.error : `The review API refused (${r.status}).`;
+      if (body.email) who.textContent += ` (signed in as ${body.email})`;
+      for (const id of ['pending', 'approved']) document.getElementById(id).replaceChildren();
+      return;
+    }
+    who.textContent = `Signed in as ${body.reviewer}.`;
+    const pending = Array.isArray(body.pending) ? body.pending : [];
+    const approved = Array.isArray(body.approved) ? body.approved : [];
+    document.getElementById('n-pending').textContent = pending.length;
+    document.getElementById('n-approved').textContent = approved.length;
+    document.getElementById('counts').hidden = false;
+    fill(document.getElementById('pending'), pending, true, 'Nothing waiting.');
+    fill(document.getElementById('approved'), approved, false, 'Nothing listed yet.');
+    const want = location.hash.slice(1);
+    if (okId(want)) { const t = document.getElementById(want); if (t) t.scrollIntoView(); }
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

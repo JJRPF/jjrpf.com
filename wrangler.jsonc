@@ -7,12 +7,23 @@
   },
   "assets": {
     "directory": ".",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    // The review dashboard is checked by the Worker (worker/access.js) before its files are served.
+    "run_worker_first": ["/AOP/models/review", "/AOP/models/review/*"]
+  },
+  // Review of the model library (worker/access.js, worker/notify.js). ACCESS_TEAM and ACCESS_AUD come from
+  // the Cloudflare Access application on /AOP/models/review and /api/models/review; until both are set the
+  // review pages stay closed. RESEND_API_KEY is a secret (wrangler secret put RESEND_API_KEY).
+  "vars": {
+    "ACCESS_TEAM": "",
+    "ACCESS_AUD": "",
+    "REVIEWERS": "jjrpfister@gmail.com, hey@jjrpf.com",
+    "REVIEW_EMAIL": "hey@jjrpf.com"
   },
   // Holds the short status messages on /S2R/, /GPU/ and /AOP/ (keys: s2r-message, gpu-message, aop-message).
   "kv_namespaces": [
     { "binding": "STATUS", "id": "8d2e3757582940dba3f82cd7444f41ed" },
-    // The AOP wake-word model library on /AOP/models/ (worker/models.js). Reviewed with STATUS_TOKEN.
+    // The AOP wake-word model library on /AOP/models/ (worker/models.js). Reviewed through Cloudflare Access.
     { "binding": "MODELS", "id": "4a32caeb4149405e82f75e3a79765144" }
   ],
   // Required by `wrangler preview`, which non-production branch builds run.
