@@ -14,10 +14,27 @@
 // and agents (worker/worklog.js).
 //
 // /api/models is the AOP wake-word model library (worker/models.js), shown on
-// /AOP/models/.
+// /AOP/models/. Its review dashboard, /AOP/models/review/, and the review API
+// are for the reviewers signed in through Cloudflare Access (worker/access.js);
+// wrangler.jsonc runs this Worker before the dashboard's static files.
 
 import { BASE as WORKLOG, handleWorklog } from './worklog.js';
 import { BASE as MODELS, handleModels } from './models.js';
+import { reviewer } from './access.js';
+
+const REVIEW_PAGE = '/AOP/models/review';
+const CLOSED = {
+  'not-configured': [503, 'Review is closed: Cloudflare Access is not set up for it yet.'],
+  'not-allowed': [403, 'This account may not review models.'],
+};
+
+function closedPage(status, text) {
+  const body = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Review: wake word library</title>
+<link rel="stylesheet" href="/AOP/sub.css"></head><body><main class="wrap" style="padding:3rem 0">
+<h1>Review</h1><p class="lede">${text}</p><p><a href="/AOP/models/">Back to the library</a></p></main></body></html>`;
+  return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' } });
+}
 
 // API path -> KV key
 const MESSAGES = new Map([
@@ -82,17 +99,28 @@ async function message(request, env, KEY) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const key = MESSAGES.get(url.pathname);
     if (key) return message(request, env, key);
-    if (url.pathname === MODELS || url.pathname.startsWith(MODELS + '/')) return handleModels(request, env);
+    if (url.pathname === MODELS || url.pathname.startsWith(MODELS + '/')) return handleModels(request, env, ctx);
 
     const [, first = '', ...rest] = url.pathname.split('/');
     const canon = CANON.get(first.toLowerCase());
     if (canon && canon !== first) {
       url.pathname = '/' + [canon, ...rest].join('/');
       return Response.redirect(url.toString(), 301);
+    }
+    if (url.pathname === REVIEW_PAGE || url.pathname.startsWith(REVIEW_PAGE + '/')) {
+      const who = await reviewer(request, env);
+      if (who.error) {
+        const [status, text] = CLOSED[who.error] || [401, 'Sign in to review. <a href="/AOP/models/review/">Sign in</a>'];
+        return closedPage(status, text);
+      }
+      const page = await env.ASSETS.fetch(request);
+      const res = new Response(page.body, page);
+      res.headers.set('cache-control', 'private, no-store');
+      return res;
     }
     if (url.pathname === WORKLOG || url.pathname.startsWith(WORKLOG + '/')) return handleWorklog(request);
     return env.ASSETS.fetch(request);

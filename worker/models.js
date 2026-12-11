@@ -6,8 +6,14 @@
 //   GET    /api/models/<id>/model.json       the details aopww reads beside it (aopww install <url>)
 //   POST   /api/models                       upload (multipart form: file, phrase, description, author, license,
 //                                            training, consent); it waits for review before it is listed
-//   GET    /api/models?status=pending        the review queue                     (Authorization: Bearer token)
-//   POST   /api/models/<id>/approve|reject   review                               (Authorization: Bearer token)
+//
+// Review, for the people in REVIEWERS signed in through Cloudflare Access (worker/access.js), shown on
+// /AOP/models/review/. An upload emails the reviewer a link there (worker/notify.js).
+//   GET    /api/models/review                     who is signed in, the waiting models in full, the listed ones
+//   GET    /api/models/review/<id>                one model in full, whatever its status
+//   GET    /api/models/review/<id>/model.bin      its file
+//   POST   /api/models/review/<id>/approve        list it
+//   POST   /api/models/review/<id>/reject|remove  delete it (a waiting one, or one already listed)
 //
 // Storage is the MODELS KV namespace (free plan: 1 GB, 1000 writes a day; a model is 40 KB):
 //   meta:<id>  JSON details; its KV metadata holds the summary that listing needs
@@ -16,7 +22,11 @@
 //   rl:<day>:<ip hash>  uploads from one address today
 // Every model is fed to the AOP's firmware, so a file must pass validate() and a person must approve it.
 
+import { reviewer } from './access.js';
+import { notifyUpload } from './notify.js';
+
 export const BASE = '/api/models';
+export const REVIEW = BASE + '/review';
 const SIZE = 0xA000;
 const MAX_PENDING = 50;
 const PER_DAY = 5;
@@ -70,19 +80,16 @@ export function slug(s) {
 const clean = (s, max) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
   .replace(/[ \t]+/g, ' ').trim().slice(0, max);
 
-async function authorized(request, env) {
-  const tok = env.MODELS_TOKEN || env.STATUS_TOKEN;
-  if (!tok) return false;
-  const got = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const a = new TextEncoder().encode(got), b = new TextEncoder().encode(tok);
-  return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
-}
+// The review API's answers: for this site's own page only, never cached.
+const priv = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store' },
+});
 
 const summary = (m) => ({ id: m.id, phrase: m.phrase, slug: m.slug, status: m.status, created: m.created,
                           author: m.author, license: m.license, threshold: m.threshold });
 
 function publicMeta(m, origin) {
-  return { ...m, ip: undefined,
+  return { ...m, ip: undefined, approved_by: undefined,
            download: `${origin}${BASE}/${m.id}/model.bin`, details: `${origin}${BASE}/${m.id}/model.json`,
            page: `${origin}/AOP/models/#${m.id}` };
 }
@@ -98,7 +105,7 @@ async function list(env, status) {
   return out.sort((a, b) => (a.created < b.created ? 1 : -1));
 }
 
-async function upload(request, env) {
+async function upload(request, env, ctx) {
   const type = request.headers.get('content-type') || '';
   if (!type.includes('multipart/form-data')) return json({ error: 'Send a multipart form.' }, 415);
   const len = Number(request.headers.get('content-length') || 0);
@@ -144,53 +151,100 @@ async function upload(request, env) {
   await env.MODELS.put(`meta:${id}`, JSON.stringify(m), { metadata: summary(m) });
   await env.MODELS.put(`sha:${hash}`, id);
   await env.MODELS.put(rl, String(n + 1), { expirationTtl: 2 * 86400 });
+  const mail = notifyUpload(env, m, new URL(request.url).origin);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(mail); else await mail;
   return json({ id, status: 'pending', note: 'Thanks: it is listed once it has been reviewed.' }, 201);
 }
 
-async function review(request, env, id, action) {
-  if (!(await authorized(request, env))) return json({ error: 'Bad or missing token.' }, 401);
-  const raw = await env.MODELS.get(`meta:${id}`);
-  if (!raw) return json({ error: 'No such model.' }, 404);
-  const m = JSON.parse(raw);
-  if (action === 'reject') {
-    await Promise.all([env.MODELS.delete(`meta:${id}`), env.MODELS.delete(`bin:${id}`),
-                       env.MODELS.delete(`sha:${m.sha256}`)]);
-    return json({ id, status: 'removed' });
-  }
-  m.status = 'approved';
-  m.approved = new Date().toISOString();
-  await env.MODELS.put(`meta:${id}`, JSON.stringify(m), { metadata: summary(m) });
-  return json({ id, status: m.status });
+async function drop(env, m) {
+  await Promise.all([env.MODELS.delete(`meta:${m.id}`), env.MODELS.delete(`bin:${m.id}`),
+                     env.MODELS.delete(`sha:${m.sha256}`)]);
 }
 
-export async function handleModels(request, env) {
+const REFUSED = {
+  'not-configured': [503, 'Review is closed: Cloudflare Access is not set up for it yet.'],
+  'signed-out': [401, 'Sign in to review.'],
+  'invalid': [401, 'Sign in to review.'],
+  'not-allowed': [403, 'This account may not review models.'],
+};
+
+async function reviewApi(request, env, parts, url) {
+  const who = await reviewer(request, env);
+  if (who.error) {
+    const [status, error] = REFUSED[who.error] || REFUSED.invalid;
+    return priv({ error, reason: who.error, email: who.email }, status);
+  }
+  const method = request.method;
+  if (parts.length === 0) {
+    if (method !== 'GET' && method !== 'HEAD') return priv({ error: 'Use GET.' }, 405);
+    const pending = [];
+    for (const s of await list(env, 'pending')) {
+      const raw = await env.MODELS.get(`meta:${s.id}`);
+      if (raw) pending.push(JSON.parse(raw));
+    }
+    return priv({ reviewer: who.email, pending, approved: await list(env, 'approved') });
+  }
+  const [id, sub] = parts;
+  if (!ID.test(id) || parts.length > 2) return priv({ error: 'No such model.' }, 404);
+  const raw = await env.MODELS.get(`meta:${id}`);
+  if (!raw) return priv({ error: 'No such model.' }, 404);
+  const m = JSON.parse(raw);
+
+  if (method === 'POST') {
+    // The Access cookie rides along on any request to this site, so a change must come from the site's own page.
+    if (request.headers.get('origin') !== url.origin) return priv({ error: 'Review from the review page.' }, 403);
+    if (sub === 'approve') {
+      if (m.status !== 'approved') {
+        m.status = 'approved';
+        m.approved = new Date().toISOString();
+        m.approved_by = who.email;
+        await env.MODELS.put(`meta:${id}`, JSON.stringify(m), { metadata: summary(m) });
+      }
+      return priv({ id, status: m.status });
+    }
+    if (sub === 'reject' || sub === 'remove') {
+      await drop(env, m);
+      return priv({ id, status: 'removed' });
+    }
+    return priv({ error: 'Approve, reject or remove.' }, 404);
+  }
+  if (method !== 'GET' && method !== 'HEAD') return priv({ error: 'Use GET or POST.' }, 405);
+  if (!sub) return priv(m);
+  if (sub === 'model.bin') {
+    const bin = await env.MODELS.get(`bin:${id}`, 'arrayBuffer');
+    if (!bin) return priv({ error: 'The file is missing.' }, 404);
+    return new Response(bin, { headers: {
+      'content-type': 'application/octet-stream', 'cache-control': 'private, no-store',
+      'content-disposition': `attachment; filename="${m.slug}.bin"`, 'x-content-sha256': m.sha256,
+    } });
+  }
+  return priv({ error: 'No such path.' }, 404);
+}
+
+export async function handleModels(request, env, ctx) {
   if (!env.MODELS) return json({ error: 'The model library is not set up (no MODELS namespace).' }, 503);
   const url = new URL(request.url);
   const parts = url.pathname.slice(BASE.length).split('/').filter(Boolean);
   const method = request.method;
+  if (parts[0] === 'review') return reviewApi(request, env, parts.slice(1), url);
   if (method === 'OPTIONS') {
     return new Response(null, { headers: { 'access-control-allow-origin': '*',
-      'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type' } });
+      'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type' } });
   }
 
   if (parts.length === 0) {
-    if (method === 'POST') return upload(request, env);
+    if (method === 'POST') return upload(request, env, ctx);
     if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Use GET or POST.' }, 405);
-    const status = url.searchParams.get('status') || 'approved';
-    if (status !== 'approved' && !(await authorized(request, env))) return json({ error: 'Bad or missing token.' }, 401);
-    return json({ models: await list(env, status === 'pending' ? 'pending' : 'approved') });
+    return json({ models: await list(env, 'approved') });
   }
 
   const [id, sub] = parts;
   if (!ID.test(id)) return json({ error: 'No such model.' }, 404);
-  if (method === 'POST' && (sub === 'approve' || sub === 'reject') && parts.length === 2) {
-    return review(request, env, id, sub);
-  }
   if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Use GET.' }, 405);
   const raw = await env.MODELS.get(`meta:${id}`);
   if (!raw) return json({ error: 'No such model.' }, 404);
   const m = JSON.parse(raw);
-  if (m.status !== 'approved' && !(await authorized(request, env))) return json({ error: 'No such model.' }, 404);
+  if (m.status !== 'approved') return json({ error: 'No such model.' }, 404);
 
   if (!sub) return json(publicMeta(m, url.origin));
   if (sub === 'model.bin' && parts.length === 2) {
