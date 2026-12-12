@@ -185,6 +185,23 @@ test('an upload emails the reviewer a link, as plain text', async () => {
   assert.match(uploadEmail({ id: 'x', phrase: 'a\nb', license: 'MIT' }, 'https://jjrpf.com', 'a@b').subject, /^Wake word to review: a b$/);
 });
 
+test('with the Cloudflare mail binding, the email goes through it, not Resend', async () => {
+  const mails = [];
+  const e = env({ RESEND_API_KEY: 're_test', REVIEW_EMAIL: 'me@example.com',
+    REVIEW_MAIL: { send: async (msg) => { mails.push(msg); return { messageId: 'm1' }; } } });
+  const before = sent.length;
+  const { id } = await (await post(e, form({ phrase: 'Hey <b>Bold</b>' }))).json();
+  assert.equal(mails.length, 1);
+  assert.equal(sent.slice(before).filter((s) => s.url.includes('resend')).length, 0);
+  assert.deepEqual(mails[0].from, { email: 'ai@jjrpf.com', name: 'AOP wake words' });
+  assert.equal(mails[0].to, 'me@example.com');
+  assert.equal(mails[0].html, undefined);
+  assert.match(mails[0].text, new RegExp(`/AOP/models/review/#${id}`));
+
+  const broken = env({ REVIEW_MAIL: { send: async () => { throw new Error('E_RECIPIENT_NOT_ALLOWED'); } } });
+  assert.equal((await post(broken, form({}, blob({ threshold: 1.2 })))).status, 201);   // a failed email never fails the upload
+});
+
 test('uploads need consent, a phrase, a license and a valid file', async () => {
   const e = env();
   assert.equal((await post(e, form({ consent: undefined }))).status, 400);
