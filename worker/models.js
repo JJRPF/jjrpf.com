@@ -14,6 +14,8 @@
 //   GET    /api/models/review/<id>/model.bin      its file
 //   POST   /api/models/review/<id>/approve        list it
 //   POST   /api/models/review/<id>/reject|remove  delete it (a waiting one, or one already listed)
+//   POST   /api/models/review/<id>/edit           change its phrase, author, license, description or training
+//                                                 (JSON; the fields given), waiting or listed
 //
 // Storage is the MODELS KV namespace (free plan: 1 GB, 1000 writes a day; a model is 40 KB):
 //   meta:<id>  JSON details; its KV metadata holds the summary that listing needs
@@ -89,9 +91,29 @@ const summary = (m) => ({ id: m.id, phrase: m.phrase, slug: m.slug, status: m.st
                           author: m.author, license: m.license, threshold: m.threshold });
 
 function publicMeta(m, origin) {
-  return { ...m, ip: undefined, approved_by: undefined,
+  return { ...m, ip: undefined, approved_by: undefined, edited_by: undefined,
            download: `${origin}${BASE}/${m.id}/model.bin`, details: `${origin}${BASE}/${m.id}/model.json`,
            page: `${origin}/AOP/models/#${m.id}` };
+}
+
+// A reviewer's changes to a model's details, with the same limits as an upload. Only the fields sent change;
+// an empty description or training clears it.
+export function edits(body) {
+  const out = {};
+  if ('phrase' in body) {
+    out.phrase = clean(body.phrase, 60);
+    if (out.phrase.length < 2) return { error: 'Name the phrase it listens for.' };
+    out.slug = slug(out.phrase);
+  }
+  if ('author' in body) out.author = clean(body.author, 60) || 'anonymous';
+  if ('license' in body) {
+    if (!LICENSES.includes(body.license)) return { error: `Choose a license: ${LICENSES.join(', ')}.` };
+    out.license = body.license;
+  }
+  if ('description' in body) out.description = clean(body.description, 600);
+  if ('training' in body) out.training = clean(body.training, 600);
+  if (!Object.keys(out).length) return { error: 'Nothing to change.' };
+  return out;
 }
 
 async function list(env, status) {
@@ -202,11 +224,23 @@ async function reviewApi(request, env, parts, url) {
       }
       return priv({ id, status: m.status });
     }
+    if (sub === 'edit') {
+      let body;
+      try { body = await request.json(); } catch { return priv({ error: 'Send the changes as JSON.' }, 400); }
+      if (!body || typeof body !== 'object') return priv({ error: 'Send the changes as JSON.' }, 400);
+      const changes = edits(body);
+      if (changes.error) return priv({ error: changes.error }, 400);
+      if (Object.keys(changes).some((k) => changes[k] !== (m[k] ?? ''))) {   // a save with nothing changed writes nothing
+        Object.assign(m, changes, { edited: new Date().toISOString(), edited_by: who.email });
+        await env.MODELS.put(`meta:${id}`, JSON.stringify(m), { metadata: summary(m) });
+      }
+      return priv(m);
+    }
     if (sub === 'reject' || sub === 'remove') {
       await drop(env, m);
       return priv({ id, status: 'removed' });
     }
-    return priv({ error: 'Approve, reject or remove.' }, 404);
+    return priv({ error: 'Approve, edit, reject or remove.' }, 404);
   }
   if (method !== 'GET' && method !== 'HEAD') return priv({ error: 'Use GET or POST.' }, 405);
   if (!sub) return priv(m);

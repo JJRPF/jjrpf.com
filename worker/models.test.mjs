@@ -202,6 +202,40 @@ test('with the Cloudflare mail binding, the email goes through it, not Resend', 
   assert.equal((await post(broken, form({}, blob({ threshold: 1.2 })))).status, 201);   // a failed email never fails the upload
 });
 
+test('a reviewer can edit a listed model\'s details; nobody else can', async () => {
+  const e = env();
+  const { id } = await (await post(e, form({ author: 'J' }))).json();
+  await review(e, `/${id}/approve`, 'POST');
+  const edit = async (body, claims, origin = 'https://jjrpf.com') => handleModels(req(`/api/models/review/${id}/edit`, {
+    method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { ...(await signedIn(claims)), origin, 'content-type': 'application/json' } }), e);
+
+  const r = await edit({ training: 'Piper voices (CC BY 4.0)\nKokoro-82M', license: 'MIT', phrase: 'Hey  Aurora!' });
+  assert.equal(r.status, 200);
+  const m = await r.json();
+  assert.equal(m.training, 'Piper voices (CC BY 4.0)\nKokoro-82M');
+  assert.equal(m.edited_by, 'hey@jjrpf.com');
+  const pub = await (await handleModels(req(`/api/models/${id}`), e)).json();
+  assert.equal(pub.training, 'Piper voices (CC BY 4.0)\nKokoro-82M');
+  assert.equal(pub.license, 'MIT');
+  assert.equal(pub.phrase, 'Hey Aurora!');
+  assert.equal(pub.slug, 'hey-aurora');
+  assert.equal(pub.author, 'J');                                    // fields not sent stay as they were
+  assert.equal(pub.edited_by, undefined);                           // the reviewer's email stays private
+  assert.equal((await (await handleModels(req('/api/models'), e)).json()).models[0].license, 'MIT');
+
+  assert.equal((await edit({ description: '' })).status, 200);       // clearing a field
+  assert.equal((await edit({ license: 'GPL' })).status, 400);
+  assert.equal((await edit({ phrase: 'x' })).status, 400);
+  assert.equal((await edit({})).status, 400);
+  assert.equal((await edit('not json')).status, 400);
+  assert.equal((await edit({ training: 'x' }, undefined, 'https://evil.example')).status, 403);
+  assert.equal((await edit({ training: 'x' }, { email: 'someone@else.com' })).status, 403);
+  assert.equal((await handleModels(req(`/api/models/review/${id}/edit`, { method: 'POST', body: '{"training":"x"}',
+    headers: { origin: 'https://jjrpf.com' } }), e)).status, 401);
+  assert.equal((await (await handleModels(req(`/api/models/${id}`), e)).json()).training, 'Piper voices (CC BY 4.0)\nKokoro-82M');
+});
+
 test('uploads need consent, a phrase, a license and a valid file', async () => {
   const e = env();
   assert.equal((await post(e, form({ consent: undefined }))).status, 400);
@@ -245,4 +279,45 @@ test('bad ids and paths are 404, without a namespace 503', async () => {
 test('slug', () => {
   assert.equal(slug('Hey, Aurora!'), 'hey-aurora');
   assert.equal(slug('***'), 'model');
+});
+
+test('a reviewer can edit a model\'s text, waiting or listed', async () => {
+  const e = env();
+  const { id } = await (await post(e, form({ description: 'Mine', author: 'J' }))).json();
+  const edit = async (data, extra) => handleModels(req(`/api/models/review/${id}/edit`,
+    { method: 'POST', body: JSON.stringify(data), headers: { ...(await signedIn()), origin: 'https://jjrpf.com',
+      'content-type': 'application/json', ...extra } }), e);
+
+  let r = await edit({ phrase: 'Hey  Omarchy ', description: 'Works well\nwith accents', author: '' });
+  assert.equal(r.status, 200);
+  let m = await r.json();
+  assert.equal(m.phrase, 'Hey Omarchy');
+  assert.equal(m.slug, 'hey-omarchy');
+  assert.equal(m.description, 'Works well\nwith accents');
+  assert.equal(m.author, 'anonymous');
+  assert.equal(m.training, '');                                 // untouched
+  assert.equal(m.license, 'CC0-1.0');
+  assert.equal(m.edited_by, 'hey@jjrpf.com');
+  assert.equal((await (await review(e)).json()).pending[0].phrase, 'Hey Omarchy');   // the summary follows
+
+  assert.equal((await edit({ phrase: 'x' })).status, 400);
+  assert.equal((await edit({ license: 'GPL' })).status, 400);
+  assert.equal((await handleModels(req(`/api/models/review/${id}/edit`, { method: 'POST', body: 'nope',
+    headers: { ...(await signedIn()), origin: 'https://jjrpf.com' } }), e)).status, 400);
+  assert.equal((await edit({ phrase: 'Hey Evil' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await handleModels(req(`/api/models/review/${id}/edit`, { method: 'POST', body: '{}',
+    headers: { origin: 'https://jjrpf.com' } }), e)).status, 401);          // not signed in
+  assert.equal((await (await review(e, `/${id}`)).json()).phrase, 'Hey Omarchy');
+
+  await review(e, `/${id}/approve`, 'POST');
+  r = await edit({ license: 'MIT', training: 'My own voice' });
+  assert.equal(r.status, 200);
+  const pub = await (await handleModels(req(`/api/models/${id}`), e)).json();
+  assert.equal(pub.license, 'MIT');
+  assert.equal(pub.training, 'My own voice');
+  assert.equal(pub.status, 'approved');
+  assert.equal(pub.edited_by, undefined);                       // the reviewer's email stays private
+  assert.equal((await (await handleModels(req('/api/models'), e)).json()).models[0].license, 'MIT');
+  const side = await (await handleModels(req(`/api/models/${id}/model.json`), e)).json();
+  assert.equal(side.slug, 'hey-omarchy');
 });

@@ -38,6 +38,12 @@
   .msg { min-height: 1.5rem; margin: 0.5rem 0 0; font-weight: 700; }
   .msg.err { color: var(--rust); }
   .msg.ok { color: var(--moss); }
+  .edit { display: grid; gap: 0.8rem; margin: 1rem 0 0; padding: 1rem; border: 1.5px solid var(--line); border-radius: 10px; max-width: 40rem; }
+  .edit label { display: grid; gap: 0.3rem; font-weight: 700; font-size: 0.95rem; }
+  .edit input, .edit select, .edit textarea { font: inherit; font-weight: 400; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line); border-radius: 8px; padding: 0.55rem 0.7rem; width: 100%; box-sizing: border-box; }
+  .edit textarea { min-height: 5.5rem; resize: vertical; }
+  .edit input:focus, .edit select:focus, .edit textarea:focus { outline: none; border-color: var(--moss); }
+  .edit .btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   @media (max-width: 600px) { .queue .row { grid-template-columns: 1fr; } .actions { justify-content: flex-start; } }
 </style>
 </head>
@@ -88,8 +94,10 @@
   const msg = document.getElementById('msg');
   const say = (text, ok) => { msg.className = 'msg ' + (ok ? 'ok' : 'err'); msg.textContent = text; };
 
-  async function act(id, what) {
-    const r = await fetch(`${API}/${id}/${what}`, { method: 'POST', credentials: 'same-origin' });
+  async function act(id, what, data) {
+    const init = { method: 'POST', credentials: 'same-origin' };
+    if (data) { init.headers = { 'content-type': 'application/json' }; init.body = JSON.stringify(data); }
+    const r = await fetch(`${API}/${id}/${what}`, init);
     const body = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(typeof body.error === 'string' ? body.error.slice(0, 200) : `Failed (${r.status}).`);
     return body;
@@ -106,6 +114,50 @@
     return b;
   }
 
+  // The model's text, changed in place: fetched in full first, since a listed card only has its summary.
+  async function editor(m, li, btn) {
+    const open = li.querySelector('form.edit');
+    if (open) { open.remove(); btn.textContent = 'Edit'; return; }
+    btn.disabled = true;
+    let full;
+    try {
+      const r = await fetch(`${API}/${m.id}`, { credentials: 'same-origin' });
+      full = await r.json();
+      if (!r.ok) throw new Error(typeof full.error === 'string' ? full.error.slice(0, 200) : `Failed (${r.status}).`);
+    } catch (e) { btn.disabled = false; say(e.message); return; }
+    btn.disabled = false; btn.textContent = 'Close';
+    const f = el('form', 'edit'); f.noValidate = true;
+    const field = (label, node) => { const l = el('label', null, label); l.append(node); f.append(l); return node; };
+    const input = (name, max, value) => { const i = el('input'); i.type = 'text'; i.name = name; i.maxLength = max; i.value = value || ''; return i; };
+    const area = (name, value) => { const t = el('textarea'); t.name = name; t.maxLength = 600; t.value = value || ''; return t; };
+    field('Phrase', input('phrase', 60, full.phrase));
+    field('Author', input('author', 60, full.author === 'anonymous' ? '' : full.author));
+    const lic = el('select'); lic.name = 'license';
+    for (const [v, t] of Object.entries(LICENSE)) { const o = el('option', null, t); o.value = v; lic.append(o); }
+    lic.value = full.license;
+    field('License', lic);
+    field('About it', area('description', full.description));
+    field('Training', area('training', full.training));
+    const btns = el('div', 'btns');
+    const save = el('button', 'btn', 'Save'); save.type = 'submit';
+    const cancel = el('button', 'btn ghost', 'Cancel'); cancel.type = 'button';
+    cancel.onclick = () => { f.remove(); btn.textContent = 'Edit'; };
+    btns.append(save, cancel);
+    f.append(btns);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (f.phrase.value.trim().length < 2) { say('Name the phrase it listens for.'); f.phrase.focus(); return; }
+      save.disabled = true;
+      try {
+        const data = Object.fromEntries(['phrase', 'author', 'license', 'description', 'training'].map((k) => [k, f[k].value]));
+        const done = await act(m.id, 'edit', data);
+        say(`Saved “${done.phrase}”.`, true); load();
+      } catch (err) { save.disabled = false; say(err.message); }
+    };
+    li.append(f);
+    f.phrase.focus();
+  }
+
   function card(m, waiting) {
     if (!okId(m.id)) return null;
     const li = el('li'); li.id = m.id;
@@ -118,6 +170,8 @@
     row.append(head);
     const acts = el('div', 'actions');
     const dl = el('a', 'btn ghost', 'Download'); dl.href = `${API}/${m.id}/model.bin`; dl.setAttribute('download', '');
+    const edit = el('button', 'btn ghost', 'Edit'); edit.type = 'button';
+    edit.onclick = () => editor(m, li, edit);
     if (waiting) {
       const ok = el('button', 'btn', 'Approve'); ok.type = 'button';
       ok.onclick = async () => {
@@ -128,10 +182,10 @@
       acts.append(ok, twoStep('Reject', 'Click to delete', async (b) => {
         try { await act(m.id, 'reject'); say(`Rejected and deleted “${m.phrase}”.`, true); load(); }
         catch (e) { b.disabled = false; say(e.message); }
-      }), dl);
+      }), edit, dl);
     } else {
       const view = el('a', 'btn ghost', 'View'); view.href = `/AOP/models/#${m.id}`;
-      acts.append(view, dl, twoStep('Remove', 'Click to remove', async (b) => {
+      acts.append(view, edit, dl, twoStep('Remove', 'Click to remove', async (b) => {
         try { await act(m.id, 'remove'); say(`Removed “${m.phrase}” from the library.`, true); load(); }
         catch (e) { b.disabled = false; say(e.message); }
       }));
@@ -143,6 +197,7 @@
       const add = (k, v, cls) => { if (!v) return; dl2.append(el('dt', null, k)); dl2.append(el('dd', cls || null, v)); };
       add('About it', m.description);
       add('Training', m.training);
+      if (m.edited) add('Edited', `${when(m.edited)}${m.edited_by ? ' by ' + m.edited_by : ''}`);
       add('Size', m.size ? `${m.size} bytes` : '');
       add('SHA-256', m.sha256, 'mono');
       add('ID', m.id, 'mono');
