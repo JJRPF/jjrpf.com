@@ -17,9 +17,12 @@
 // /AOP/models/. Its review dashboard, /AOP/models/review/, and the review API
 // are for the reviewers signed in through Cloudflare Access (worker/access.js);
 // wrangler.jsonc runs this Worker before the dashboard's static files.
+//
+// /d and everything under it is a small text/script drop endpoint (worker/drop.js).
 
 import { BASE as WORKLOG, handleWorklog } from './worklog.js';
 import { BASE as MODELS, handleModels } from './models.js';
+import { BASE as DROP, handleDrop } from './drop.js';
 import { reviewer } from './access.js';
 
 const REVIEW_PAGE = '/AOP/models/review';
@@ -104,6 +107,7 @@ export default {
     const key = MESSAGES.get(url.pathname);
     if (key) return message(request, env, key);
     if (url.pathname === MODELS || url.pathname.startsWith(MODELS + '/')) return handleModels(request, env, ctx);
+    if (url.pathname === DROP || url.pathname.startsWith(DROP + '/')) return handleDrop(request, env);
 
     const [, first = '', ...rest] = url.pathname.split('/');
     const canon = CANON.get(first.toLowerCase());

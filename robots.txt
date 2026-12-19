@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /AOP/models/review/
+Disallow: /d/
 
 Sitemap: https://jjrpf.com/sitemap.xml
