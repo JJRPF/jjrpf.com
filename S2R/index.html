@@ -104,6 +104,7 @@
   .route .tick { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .marker { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
   .marker b { font-size: clamp(1.6rem, 5vw, 2.25rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1; margin-bottom: 0.4rem; background: var(--bg); padding: 0.1rem 0.35rem; border-radius: 4px; }
+  .marker.at-end b { transform: translateX(calc(-50% + 0.85rem)); }
   .marker i { display: block; width: 0.7rem; height: 1.6rem; background: var(--blaze); border-radius: 2px; margin-bottom: 0.25rem; box-shadow: 0 0 0 3px var(--bg); }
   .stops { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 0.6rem; font-size: 0.85rem; color: var(--muted); }
   .stops span { padding-right: 0.4rem; line-height: 1.3; }
@@ -287,7 +288,7 @@
     <div class="route" aria-label="Progress along the seven phases of the plan">
       <div class="route-canvas">
         <svg id="route" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="marker" id="marker"><b id="overall">100%</b><i></i></div>
+        <div class="marker at-end" id="marker"><b id="overall">100%</b><i></i></div>
       </div>
       <div class="stops" id="stops"></div>
     </div>
@@ -566,6 +567,7 @@
     for (let k = 1; k < 7; k++) { const x = k * 1000 / 7; ticks += `<line class="tick" x1="${x}" x2="${x}" y1="${elevation(x) + 4}" y2="100"/>`; }
     svg.innerHTML = `<path class="ground" d="${ground}"/>${ticks}<path class="ahead" d="${d}"/><path class="done" d="${dd}"/>`;
     const m = $('marker');
+    m.classList.toggle('at-end', pct > 92); // keep the label on screen at the right edge
     m.style.left = (cut / 10) + '%';
     m.style.top = (elevation(cut) / 100 * 100) + '%';
     $('overall').textContent = `${pct}%`;
