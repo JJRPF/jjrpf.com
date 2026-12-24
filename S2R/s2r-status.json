@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updated": "2026-11-27T14:00:00-05:00",
-  "overall": 60,
-  "overall_note": "Risk-weighted guess with a wide error bar. Down from 99 on 2026-11-26: S2R still works from the live desktop through Aura's PSCI path, but Aurora asked for the kernel's drivers/soc/apple/sleep.c as the route, so the figure now counts that route. Its T6020 profile is written and every pm_test level passes in a RAM-only root; on the desktop boot the platform level hangs and the real commit has not run through it. Not yet tested on that route: lid, dock, Bluetooth pairing, SD card, speakers, cancelled sleep.",
+  "updated": "2026-12-23T21:50:00-05:00",
+  "overall": 100,
+  "overall_note": "Suspend to RAM is fully running in Aurora. The M2 Pro sleep path is merged into Aurora Silicon's main branch, and deep sleep is the default on the J414s. The 100% is for S2R itself; the phases show how far each part of the plan got, and what is left to check around it.",
   "machine": "14-inch MacBook Pro, M2 Pro (`T6020`, `apple,j414s`), Aurora Silicon Linux",
   "goal": {
     "linux_w": 0.375,
@@ -38,9 +38,9 @@
       "trail": "Hotplug",
       "name": "CPU_ON and CPU_OFF",
       "short": "PSCI hotplug through EFI",
-      "state": "partial",
+      "state": "superseded",
       "pct": 85,
-      "summary": "CPU_OFF and CPU_ON work since image 47. Inside suspend all nine secondaries go off into Aura’s park and come back, every cycle of the Phase 2 gates. Runtime hotplug outside suspend has not been rerun.",
+      "summary": "Superseded. Aurora took the kernel's own sleep driver, `drivers/soc/apple/sleep.c`, instead of PSCI through EFI, so this route isn't going upstream. It did its job: all nine secondaries went off into Aura’s park and came back on every Phase 2 cycle. The last test, runtime hotplug 100 times per core, was never run. On the merged route all 10 CPUs come back after a deep sleep.",
       "done": [
         "Kernel: the PSCI-via-EFI RFC's six patches plus `t6020-j414s-psci.dts`",
         "Aura: `psci.c`, `smp_psci_*`, `dt_set_psci()`; U-Boot: `efi_platform_register()`",
@@ -51,10 +51,7 @@
         "Kernel: a CPU_OFF that never returns no longer leaks the EFI virtmap preempt count (“scheduling while atomic” ×45 gone)",
         "180 CPU_OFF/CPU_ON pairs per 20-cycle gate, 20 per core, 0 errors"
       ],
-      "next": [
-        "Runtime hotplug (offline and online without suspend), 100 times per core, with `panic=0` and the watchdog",
-        "RVBAR re-entry for a core that really loses power"
-      ],
+      "next": [],
       "gate": "Each secondary offline and online 100 times, deep idle not worse, RVBAR re-entry works."
     },
     {
@@ -64,7 +61,7 @@
       "short": "Linux’s full suspend path with a firmware that hands back",
       "state": "done",
       "pct": 100,
-      "summary": "Done on the full system. PSCI `SYSTEM_SUSPEND` through Aura’s EFI runtime handler, with the PMP on and all 10 CPUs: 20 of 20 cycles back in Linux, 0 device errors, through `echo mem` and through `systemctl suspend`. The SoC and DRAM stay up, so the drain is still near s2idle’s.",
+      "summary": "Done on the full system. PSCI `SYSTEM_SUSPEND` through Aura’s EFI runtime handler, with the PMP on and all 10 CPUs: 20 of 20 cycles back in Linux, 0 device errors, through `echo mem` and through `systemctl suspend`. The SoC and DRAM stayed up in this phase, so the drain was still near s2idle’s. The merged sleep driver has since replaced this route.",
       "done": [
         "20 of 20 suspend/resume cycles with Aura’s fixed wait (image 16), after a kernel fix for the EFI virtmap unwind",
         "Wakes on the PMU RTC alarm (3 of 3, about 11 s for a 10 s alarm)",
@@ -84,19 +81,16 @@
       "trail": "macOS trace",
       "name": "Trace macOS sleeping",
       "short": "macOS 14.8.9 under the Aura hypervisor",
-      "state": "partial",
+      "state": "superseded",
       "pct": 60,
-      "summary": "The guest boots under the hypervisor with all 10 CPUs and the SMC and PMP tracers. Runs 7 to 11 captured macOS’s sleep entry in order. The wake is not visible under the hypervisor, so the raw-boot-mode risk is still open.",
+      "summary": "Stopped, because the real wakes on the Mac answered it first. The guest booted under the hypervisor with all 10 CPUs and the SMC and PMP tracers, and runs 7 to 11 captured macOS’s sleep entry in order, which our entry was built from. The macOS wake was never seen under the hypervisor.",
       "done": [
         "`macOSTest` volume (14.8.9; 14.8.3 is gone from Apple’s catalog) with Aura as its boot object",
         "Three Aura and tracer fixes (`patches/hvsleep-trace`)",
         "The ordered sleep entry: `slpw`, the PMP display power-down, `slpa`, `SetAPPower` 0x201, the CPU complexes off, deep WFI on every core",
         "macOS 15.7.1’s own T6020 kernelcache and J414s device tree read statically from this Mac (2026-11-10 and 11): PMU, PMGR, SMC and `ml_arm_sleep` checked against Aura’s entry"
       ],
-      "next": [
-        "Find what restarts the AP on wake, and through which RVBAR",
-        "Answer whether iBoot arms the wake path for a raw image"
-      ],
+      "next": [],
       "gate": "An ordered list of every sleep and wake write, and a macOS wake under the hypervisor."
     },
     {
@@ -105,9 +99,13 @@
       "name": "Devices survive power loss",
       "short": "NVMe, USB, SMC, SEP, PCIe, Wi-Fi, BT, SD, Display, GPU",
       "state": "active",
-      "pct": 75,
-      "summary": "On the Aura path every core device came back after a real S2R with zero userspace unbinds (R62Y-4): NVMe, USB, SMC, RTC, SEP, PMP, Wi-Fi, Bluetooth, SD card, display and the G14S GPU. The kernel route has to carry that. Its `devices` level passes, and so does `platform` in a RAM-only root, but the ANS does not come back after a refused sleep (`ANS did not boot`), and each device-side fix (AIC2, SEP DART, DCP/G14S warm restart, ATC, audio, PMU alarm) still needs its own small PR tested on the J414s.",
+      "pct": 95,
+      "summary": "After a real deep sleep on the merged route the CPUs, NVMe, Wi-Fi, Bluetooth, the GPU, the built-in display and an HDMI monitor all come back. What's left is HDMI audio: starting a stream crashes the audio coprocessor (SIO), also on a boot that hasn't slept. A crashed SIO blocks later sleeps. Fixes for both are written, but not upstream yet.",
       "done": [
+        "Displays on the 13.5 firmware (linux#4411, merged 2026-12-05): all three display coprocessors are stopped for the sleep, then power-cycled and restarted warm. The built-in panel and an HDMI monitor both came back, after a real sleep and after a refused one",
+        "GPU on the 13.5 firmware (linux#4313, merged 2026-12-05): its firmware stops at the sleep commit and restarts warm after the wake, also with two GPU programs drawing (3 of 3). A refused sleep leaves it running",
+        "Bluetooth (linux#4414, merged 2026-12-05): the driver no longer rebinds while the chip's firmware boots after a sleep. 20 of 20 wakes kept Bluetooth with it, though the race itself didn't come up again in those",
+        "Audio, then sleep (DJ's linux#4200, merged 2026-12-03): opening and closing an audio stream used to stop the next sleep from completing. The same test failed without the fix (C92) and passed with it (C93)",
         "Wi-Fi/Bluetooth and the SD reader after a real cut (R61P, R61Q): with Aura's PCIe power-off at the commit left out, both links train on the first relink, brcmfmac loads the BCM4388 firmware, hci0 comes up and the GL9755 SD controller is found, 3 of 3 (R61P to R61R). In R61Q Wi-Fi scanned 51 networks and joined the home network",
         "Internal display after a real cut (R61M6, R61M7): the DCP firmware's `__DATA` is restored from macOS's DCP.img4 with iBoot's tagged block kept, then a plain RTKit restart. After that the iBoot disp0 service gets SetPower(1) and SetMode, and then the normal IOMFB start runs. Result: panel detected with 6 modes, panel rail back at 1.29 V, no crash, 2 of 2",
         "NVMe after a real cut: the ANS idled with its RTKit buffers kept, cold-started after the wake with the ADT tunables Aura publishes; 5 of 5 since R59L (after Andreas Fernandez's t6000 NVMe work)",
@@ -126,9 +124,8 @@
         "SEP: SLEEP acknowledged and the enclave gated as macOS has it (R18K)"
       ],
       "next": [
-        "ANS after a refused or real sleep on the kernel route",
-        "The device-side PRs, one per driver, each tested on the J414s",
-        "20 cycles per device with the power really removed"
+        "HDMI audio: send the SIO fixes upstream, in the kernel and in Aura",
+        "A paired Bluetooth device, an SD card and the speakers after a wake, on the merged route"
       ],
       "gate": "Each device passes 20 cycles with its power actually removed."
     },
@@ -137,10 +134,16 @@
       "trail": "Full S2R",
       "name": "Full S2R",
       "short": "The SoC powers down, DRAM in self-refresh",
-      "state": "active",
-      "pct": 45,
-      "summary": "Proven on the Aura path: a night on battery (7.14 h lid closed) spent 99.6% of the time in S2R at 0.375 W, 20 of 20 plus 10 of 10 soak cycles. Being reworked into the kernel's `drivers/soc/apple/sleep.c`, the route Aurora asked for. The T6020 profile is written (Aura's recipe, checked against the macOS traces) and every pm_test level passes in a RAM-only root. Not yet: on the desktop boot the platform level hangs hard, and the real commit has not run through the new path.",
+      "state": "done",
+      "pct": 100,
+      "summary": "Fully running in Aurora. The T6020 (M2 Pro) path in `drivers/soc/apple/sleep.c` is merged, with the Aura wake path it needs, and deep sleep is the default on the J414s with nothing set by hand. Three full test runs with it passed 8 of 8 deep sleeps each (C102, C104 and C105). The first version, on the older Aura route, spent a 7.14 h night on battery at 0.375 W, 99.6% of it in S2R.",
       "done": [
+        "Merged into Aurora: the Aura wake path (aura#639, 2026-12-02), the T6020 sleep path (linux#3999) and deep sleep as the J414s default (linux#4228), both 2026-12-03. Aurora closed the tracking issue, linux#3336, as completed on 2026-12-05",
+        "C96 (2026-12-03): Aurora `main` plus our GPU fix, no sleep arguments: 4 of 4 deep sleeps from the live desktop",
+        "C98 (2026-12-04): 8 of 8 deep sleeps, three of them under GPU load, plus a refused sleep handled cleanly",
+        "C99 (2026-12-04): four hours of deep sleep on battery, as four sleeps of just under an hour (the longest alarm the clock takes): 4 of 4",
+        "C100, C101 and C103 (2026-12-04) reset on the first deep sleep. The kernel wasn't the cause: the first two booted with a stale device tree from our own image, the third with an Omarchy loader that didn't have aura#639 yet",
+        "C104 (2026-12-04): Aurora's own kernel and Aura `main` branches plus the GPU fix: 8 of 8. This became the default boot",
         "R59P: a 5-minute S2R sleep, resumed to userspace with NVMe live and a clean reboot after (2026-11-20)",
         "R57AL: Linux resumes to userspace after a real S2R sleep, reproduced in every run since",
         "R57AL: Linux resumes to userspace after a real S2R sleep, reproduced 6 of 6 through R57AR",
@@ -180,8 +183,8 @@
         "2026-11-11, R20b, R20c, R21, R22B (images 70 to 72): APSC off late, EDPRCR cleared on every core, the alarm moved to +70 s: the same reset at the same time"
       ],
       "next": [
-        "Find what the desktop state adds that hangs the platform level (userspace, disk root); a reset that works for a hard stall comes first",
-        "Run the commit through sleep.c, then repeat cycles and the long sleep"
+        "An overnight power figure for the merged route on this Mac; the 0.375 W night was on the older Aura route",
+        "Lid and keyboard wakes on this Mac, on the merged route. patatman's J414s woke from the space bar after a 13 h 49 min night"
       ],
       "gate": "20 of 20 cycles; lid, key, keyboard and alarm wakes; about 0.3 W on battery."
     },
@@ -191,9 +194,12 @@
       "name": "Daily use",
       "short": "Lid close just works",
       "state": "active",
-      "pct": 70,
-      "summary": "S2R is the default boot through Aura 129 and stays so; this keeps working while the kernel route lands. Left: the PRs to Aurora's trees (the sleep.c PR first), which change the shipped mechanism when they merge, and the hands-on checks: lid, dock/external display, Bluetooth pairing, SD card after a wake, speakers, a cancelled sleep. The root key in the UKI stays.",
+      "pct": 95,
+      "summary": "Deep sleep has been this Mac's default boot on the merged route since December 4. Omarchy pulled the same kernel and loader work into its 7.3 branches on December 12. What's left is trying the everyday things by hand.",
       "done": [
+        "`/OmarchyAurora` is the default boot (2026-12-04): Aurora kernel and Aura `main`, the stock command line, deep sleep on by default. An unattended boot slept 60 s and came back clean",
+        "Omarchy's 7.3 branches have the kernel and loader work: omacom/linux-aurora#660 and omacom/m1n1#54, merged 2026-12-12",
+        "HDMI monitor and a cancelled sleep, both checked on the merged route (2026-12-05)",
         "`/OmarchyS2R` boot entry with the S2R UKI; stock Omarchy entry untouched, boot.bin backed up",
         "`MemorySleepMode=deep`, T6020 prep service and a sleep hook for repeat cycles",
         "Real `systemctl suspend` from Hyprland: 997.8 s asleep, clean wake (owner-confirmed)",
@@ -202,24 +208,24 @@
         "Overnight on battery, lid closed: 7.14 h, 99.6% in S2R, 0.375 W average"
       ],
       "next": [
-        "Lid close/open wake, external display or dock, Bluetooth pairing and an SD card after a wake",
-        "Decide about the LUKS key stored in the UKIs (needs the passphrase at boot once removed)",
-        "Upstream PRs to aurora-silicon (kernel, Aura, U-Boot)"
+        "Lid close and open, a dock, a paired Bluetooth device, an SD card and the speakers after a wake, on the merged route",
+        "Try the Omarchy packages built from those branches on this Mac",
+        "Decide about the LUKS key stored in the UKIs (needs the passphrase at boot once removed)"
       ],
       "gate": "Shipped."
     }
   ],
   "pieces": [
-    { "name": "Timed wake", "state": "works", "known": "The PMU RTC alarm on SPMI irq 2, AIC 724. The “fired” bit must be cleared before re-arming. Upstream’s alarm is T6030-only, so the T602x patches are still needed.", "next": "Shape it for upstream; power-on from off is untested" },
-    { "name": "Boot CPU hand-back", "state": "works", "known": "`SYSTEM_SUSPEND` returns through the kernel’s `cpu_resume`, 20 of 20 on all CPUs (image 48). It works with retention through `deep_wfi()`; an inline `dsb sy; isb; wfi` never woke (images 37 to 40). Powered down without retention, the core never re-enters at RVBAR (images 32 to 36).", "next": "A real S2R wake comes back through RVBAR; image 51 resumes the kernel from there, not reached yet" },
+    { "name": "Timed wake", "state": "works", "known": "The PMU RTC alarm on SPMI irq 2, AIC 724. The “fired” bit must be cleared before re-arming. On Aurora `main` it is `rtc1` (`apple-pmu-rtc`) and takes an alarm up to about an hour ahead.", "next": "Power-on from off is untested" },
+    { "name": "Boot CPU hand-back", "state": "works", "known": "`SYSTEM_SUSPEND` returns through the kernel’s `cpu_resume`, 20 of 20 on all CPUs (image 48). It works with retention through `deep_wfi()`; an inline `dsb sy; isb; wfi` never woke (images 37 to 40). In those tests, powered down without retention, the core never re-enters at RVBAR (images 32 to 36). A real S2R wake comes back through RVBAR, and Aura hands the core to the kernel's resume entry.", "next": "Nothing pending" },
     { "name": "Wake sources", "state": "works", "known": "Deep WFI with AIC lines 724 (alarm) and 865 (SMC mailbox) unmasked. The power key wakes on 865.", "next": "Lid; stop the SMC’s early `Elec Cause` syslog wakes" },
     { "name": "AIC", "state": "works", "known": "Save and mask every bank, restore on resume (syscore). It runs on every Phase 2 cycle. Because it masks everything, wake detection has to come from the PMU/SMC side.", "next": "—" },
-    { "name": "SMC handshake", "state": "works", "known": "`slpw`, `slpa` and `waka` in the macOS order, with `WKTP`, `pmVC` and AP power IDLE/ON. After a real S2R wake the SMC answers keys and events. It stays in its sleep power state (`MEPS` 1) after `waka`, which is what keeps the Wi-Fi and SD rails off.", "next": "Find what returns `MEPS` to 4 after `waka`" },
-    { "name": "PMP", "state": "works", "known": "IDLE works in s2idle (acks in about 400 us) and now after `slpa` too (run C again, 2026-11-05 21:22: accepted, no crash; the 16:01 crash was the test kernel’s double `SetAPPower`). The wake from IDLE fails without a power cycle (-62). The display requests are released for sleep in normal suspends; once the PMP is IDLE the release is refused (`-EALREADY`), so it has to move before `slpa`. A PMGR reset of `ps_pmp` crashes the SoC. Since 2026-11-06 the test kernel can withdraw every request (the displays and ISP_SYS) just before `slpa`, while the PMP still acks (`deep_steps` 32, run Q: 0xf000 to 0, back after the wake); in C, I, J and L the noirq release came after the IDLE and was refused.", "next": "Repeatability" },
+    { "name": "SMC handshake", "state": "works", "known": "`slpw`, `slpa` and `waka` in the macOS order, with `WKTP`, `pmVC` and AP power IDLE/ON. After a real S2R wake the SMC answers keys and events. It reads `MEPS` 1 after `waka`, which is normal: macOS shows it too.", "next": "Nothing pending" },
+    { "name": "PMP", "state": "works", "known": "IDLE works in s2idle (acks in about 400 us) and now after `slpa` too (run C again, 2026-11-05 21:22: accepted, no crash; the 16:01 crash was the test kernel’s double `SetAPPower`). The wake from IDLE fails without a power cycle (-62). The display requests are released for sleep in normal suspends; once the PMP is IDLE the release is refused (`-EALREADY`), so it has to move before `slpa`. A PMGR reset of `ps_pmp` crashes the SoC. Since 2026-11-06 the test kernel can withdraw every request (the displays and ISP_SYS) just before `slpa`, while the PMP still acks (`deep_steps` 32, run Q: 0xf000 to 0, back after the wake); in C, I, J and L the noirq release came after the IDLE and was refused. On the merged route it stops in `suspend_late`, before the commit.", "next": "Nothing pending" },
     { "name": "AOP", "state": "works", "known": "The macOS handshake (queues stopped, `SetAPPower` 0x201) before the sleep, `SetAPPower` ON and the queues started again from syscore resume, before the secondaries come back; works in every real S2R wake.", "next": "Nothing pending" },
-    { "name": "Secondary CPUs", "state": "works", "known": "CPU_OFF parks the core in Aura’s retention deep WFI loop; CPU_ON hands it back through the spin table, with `CYC_OVRD` restored first. 20 of 20 suspend cycles with all nine.", "next": "Runtime hotplug outside suspend; RVBAR re-entry after real power loss" },
-    { "name": "PMGR quiesce, S2R timer", "state": "works", "known": "Aura's commit puts the SoC into SLP_S2R (the PMGR counter counts it) and the RTC alarm wakes it through RVBAR, every run since R57AL. The long hunt (the 75-86 s resets, runs D to R22B) ended once the remaining entry state was in place.", "next": "Long sleeps and repeatability" },
-    { "name": "Devices", "state": "works", "known": "After a real cut on 7.3.0-s2r73+ (R62Y-4, zero userspace unbinds): NVMe, USB, SMC, RTC, SEP, PMP, Wi-Fi, Bluetooth (40 LE devices), SD card (6.6 MB/s), internal display + backlight (warm DCP restart, visually confirmed), and bound G14S GPU all work.", "next": "Live desktop GPU rendering, speaker audio playback, external display (dcpext), and overnight battery drain" }
+    { "name": "Secondary CPUs", "state": "works", "known": "CPU_OFF parks the core in Aura’s retention deep WFI loop; CPU_ON hands it back through the spin table, with `CYC_OVRD` restored first. 20 of 20 suspend cycles with all nine. That was the PSCI route; on the merged route the kernel's sleep driver brings all nine back.", "next": "Nothing pending" },
+    { "name": "PMGR quiesce, S2R timer", "state": "works", "known": "Aura's commit puts the SoC into SLP_S2R (the PMGR counter counts it) and the RTC alarm wakes it through RVBAR, every run since R57AL. The long hunt (the 75-86 s resets, runs D to R22B) ended once the remaining entry state was in place.", "next": "Nothing pending" },
+    { "name": "Devices", "state": "works", "known": "After a real cut on 7.3.0-s2r73+ (R62Y-4, zero userspace unbinds): NVMe, USB, SMC, RTC, SEP, PMP, Wi-Fi, Bluetooth (40 LE devices), SD card (6.6 MB/s), internal display + backlight (warm DCP restart, visually confirmed), and bound G14S GPU all work. On the merged route, also the live desktop's GPU rendering, headphone audio and an HDMI monitor.", "next": "HDMI audio, and the hands-on checks on the merged route" }
   ],
   "images": [
     { "n": "16", "what": "`SYSTEM_SUSPEND` stub: a fixed 3 s wait, then back through `cpu_resume`", "result": "20 of 20 cycles, after the EFI virtmap unwind fix", "outcome": "pass" },
@@ -334,12 +340,12 @@
     { "n": 105, "what": "Same image 105 as R57A, job R57B: the NVMe (nvme-apple) unbound before echo mem to test whether its resume after the power cut blocks dpm_resume", "result": "R57B (alarm +25 s): same real sleep (23 s, 5/5 RVBAR returns, alarm wake), still no return to userspace (job marker not written), main kernel at committing +49 s. PMU error stage 0x6003 read 0x50 where R57A read 0x30, so Linux died at or before macsmc resume_early; one run each, not a conclusion. The NVMe-resume hypothesis is not supported", "outcome": "fail" }
   ],
   "macos_sleep": [
-    { "step": "SMC `MSxb` writes from every CPU", "linux": "Housekeeping, not needed yet" },
-    { "step": "SMC `MBSE` = `slpw`: the sleep warning", "linux": "Harmless, in s2idle and in a real suspend" },
-    { "step": "PMP target writes take the displays and GPU down until only the CPU complexes (PCPM0, PCPM1) are requested", "linux": "Read in the trace; not reproduced. Linux still requests ISP and the three display domains (`0xf000`) at `slpa`" },
-    { "step": "SMC `MBSE` = `slpa`: the sleep trigger", "linux": "Sent in five real suspends (11-04 and 05): acked, the SMC cuts the storage controller’s power, but the SoC stays AWAKE (PMGR counters) and resumes on the alarm with the ANS dead. Only with the owner ready to reset by hand" },
-    { "step": "`SetAPPower` 0x201 to the SMC and the PMP, then PMP `SetIOPPower` 0x201", "linux": "SMC side: acked, safe. PMP side after `slpa` (run C): the PMP firmware crashed, because the test kernel sent `SetAPPower` twice (fixed; run C again attended)" },
-    { "step": "CPU start/stop writes, PCPM1 and PCPM0 cleared, a PMGR USB0 always-on write", "linux": "Not reproduced" },
+    { "step": "SMC `MSxb` writes from every CPU", "linux": "Housekeeping, not needed" },
+    { "step": "SMC `MBSE` = `slpw`: the sleep warning", "linux": "Works: sent before the sleep" },
+    { "step": "PMP target writes take the displays and GPU down until only the CPU complexes (PCPM0, PCPM1) are requested", "linux": "Works: the displays and the camera block (ISP) are released before the sleep, while the PMP still acks" },
+    { "step": "SMC `MBSE` = `slpa`: the sleep trigger", "linux": "Works: the SMC cuts the storage controller’s power, the SoC sleeps, and the NVMe starts cold after the wake" },
+    { "step": "`SetAPPower` 0x201 to the SMC and the PMP, then PMP `SetIOPPower` 0x201", "linux": "Works: both ack. The early PMP crash (run C) was the test kernel sending `SetAPPower` twice" },
+    { "step": "CPU start/stop writes, PCPM1 and PCPM0 cleared, a PMGR USB0 always-on write", "linux": "Works for the CPUs: every core and both P complexes are off at the commit. The USB0 write is not reproduced" },
     { "step": "Every core sets `CYC_OVRD` WFI_MODE 3 and idles; the SMC and PMP power the cores down", "linux": "Works on every core: the boot CPU in `SYSTEM_SUSPEND`, the nine secondaries in Aura’s CPU_OFF park" }
   ],
   "awake": [
@@ -351,6 +357,8 @@
     { "change": "SD reader link with ASPM L1", "saving": "0.37 W", "detail": "Without L1 the all-off night drained 2.1 W." }
   ],
   "sleep": [
+    { "what": "S2R overnight, lid closed (2026-11-26, the older Aura route)", "value": "0.375 W", "detail": "7.14 h on battery, 99.6% of it in S2R, 5% of the battery" },
+    { "what": "S2R overnight on patatman’s J414s (2026-12-02, just before the merge)", "value": "about 0.28 W", "detail": "13 h 49 min on battery, 95% to 90%, measured by patatman" },
     { "what": "Suspend to RAM, image 49 to 51 (CPUs in deep WFI)", "value": "1.37 to 1.49 W", "detail": "30 min to 1 h 46 min on battery; `s2idle` in the same setup 1.39 to 1.48 W: no measurable difference while the SoC stays up" },
     { "what": "s2idle, PMP running", "value": "1.39 to 1.46 W", "detail": "9.6 h, 23% of the battery a night" },
     { "what": "s2idle, stock, on battery", "value": "1.41 W", "detail": "" },
@@ -359,6 +367,8 @@
     { "what": "macOS 15.7.1", "value": "0.24 W", "detail": "5.9 h, 98.7% of it in S2R" }
   ],
   "findings": [
+    { "title": "Suspend to RAM is fully running in Aurora", "body": "The M2 Pro sleep path is in Aurora Silicon's main branch, and deep sleep is the default on the J414s with nothing set by hand. The sequence from this project went into the merged driver, along with patatman's work on a second J414s; DJ wrote the series that landed. Our own fixes for the GPU, the displays and Bluetooth merged on December 5, so it also works with the older 13.5 firmware this Mac has. Going forward Aurora aims S2R at the 27.2 firmware." },
+    { "title": "Why the desktop wouldn't sleep on the kernel route: the audio clock", "body": "The same kernel slept in a bare test system and reset from the desktop. The difference was sound: the desktop's audio server opens the sound card at login and lets go of it, and that leaves an audio clock in a state that stops the sleep from completing. muness spotted it, DJ fixed it (linux#4200), and one A/B here confirmed it: C92 without the fix reset, C93 with it woke." },
     { "title": "A night on battery: 0.375 W, 99.6% of it in S2R", "body": "With the lid closed on the real Omarchy desktop, the Mac spent 7.14 h asleep and was in S2R for 99.6% of that time, using 2.679 Wh (5% of the battery, 70% to 65%): 0.375 W on average. The old s2idle figure on this Mac was about 1.48 W; macOS about 0.24 W. One night, one run. A GPU client drawing across 10 sleeps also came back every time, the case another tester had reported as hanging on the second sleep." },
     { "title": "S2R is now the default boot, with working speakers", "body": "Aura 129 passes the Mac's real amplifier levels, the speaker driver unlocks with speaker protection running, and the owner heard a quiet tone before and after a suspend. Aura 129 is now the permanent `boot.bin` and a plain reboot (no test flag) lands in the S2R kernel. The stock images stay on the ESP for recovery." },
     { "title": "Real S2R from the live Omarchy desktop works (7.3.0-s2r73+, Aura 128)", "body": "A real `systemctl suspend` in Hyprland slept 997.8 s (16 min 38 s) in SLP_S2R and woke with Hyprland, GPU rendering, display and backlight, Wi-Fi, Bluetooth, SD, NVMe, USB, PMP and SEP all working and no errors. Every device now returns with zero userspace unbinds. Aura 129 (real amp levels from the Mac's device tree, so the speakers can be enabled safely) is booted and reports 'Speaker volumes unlocked'; the playback check before and after a suspend is next." },
@@ -542,33 +552,43 @@
   ],
   "rules": [
     "Never remove and rescan PCI devices: it kills Wi-Fi until a reboot.",
-    "No `slpa` runs unless the owner is ready to reset the Mac by hand.",
+    "While S2R was being brought up: no `slpa` runs unless the owner is ready to reset the Mac by hand.",
     "Never reset `ps_pmp`.",
     "Keep a `.keep` file in module trees pacman doesn’t own.",
     "No hotplug tests on a boot that can hurt the root filesystem.",
-    "Check the ESP sha after every copy, and refuse to suspend on the default image.",
+    "Check the ESP sha after every copy. A deep sleep needs the right loader too, not only the right kernel.",
     "Test GRUB entries use `panic=0`, so a panic hangs and the watchdog stamps tell where it died."
   ],
   "unknowns": [
-    "Bluetooth pairing and an SD card after the wake (the controllers come back; nothing was paired or inserted yet).",
-    "Drain in real S2R over a whole night.",
+    "Lid close, a dock, a paired Bluetooth device, an SD card and the speakers after a wake on the merged route. The SD card and the speakers passed on the older Aura route.",
+    "Drain over a whole night on the merged route, on this Mac.",
     "What the PMP's VLPM tunables control."
   ],
   "upstream": [
-    { "name": "aurora-silicon/m1n1#63", "what": "DT headroom for the PMP tunables" },
-    { "name": "linux#932", "what": "T602x CPU energy model" },
-    { "name": "linux#933", "what": "Enable the PMP on J414s (draft)" },
-    { "name": "aurora-silicon/aura#268", "what": "PMP tunable headroom (muness); our daily boot.bin is this build" },
+    { "name": "linux#4411", "what": "Restart the 13.5 display firmware after a deep sleep; merged Dec 5" },
+    { "name": "linux#4313", "what": "Stop the 13.5 GPU firmware at the sleep commit; merged Dec 5" },
+    { "name": "linux#4414", "what": "Bluetooth: don't rebind while the firmware boots after a sleep; merged Dec 5" },
+    { "name": "linux#3999", "what": "Suspend to RAM for the M2 Pro in `sleep.c`, by DJ, from the sequence worked out here and by patatman; merged Dec 3" },
+    { "name": "linux#4200", "what": "Audio clock restore, by DJ; tested here (C92 and C93); merged Dec 3" },
+    { "name": "linux#4228", "what": "Deep sleep as the default on the J414s; merged Dec 3" },
+    { "name": "aurora-silicon/aura#639", "what": "The M2 Pro wake path in Aura, by patatman; wake confirmed here; merged Dec 2" },
+    { "name": "aurora-silicon/aura#539", "what": "Wake sources from Aura; closed Dec 7, superseded by the wake list in the kernel's device tree" },
+    { "name": "aurora-silicon/m1n1#63", "what": "DT headroom for the PMP tunables; merged" },
+    { "name": "linux#932", "what": "T602x CPU energy model; merged Nov 10" },
+    { "name": "linux#933", "what": "Enable the PMP on J414s; merged Nov 16" },
+    { "name": "aurora-silicon/aura#268", "what": "PMP tunable headroom, by muness; merged Nov 24" },
     { "name": "Ante042/linux t600x-s2r-reference", "what": "M1 Pro (T6000) deep sleep reference by Andreas Fernandez; our comparison and question are posted on his notes commit" }
   ],
   "credits": [
+    { "who": "patatman", "how": "Real S2R on a second J414s, the M2 Pro wake path in Aura (aura#639), the speaker amp restore after a sleep (linux#3811) and a 13 h 49 min night at about 0.28 W." },
     { "who": "Andreas Fernandez (Ante042)", "how": "His M1 Pro (T6000) suspend-to-RAM branch and notes, `t600x-s2r-reference`, are the reference we compare every step against: the SMC sequence (pmVC, WKTP, SD power around `slpa`), the NVMe/ANS cold start after the wake, the core sleep overrides and the thin stage 1." },
-    { "who": "DJ (DjDeveloperr, Diljit Singh)", "how": "Suspend-to-RAM groundwork on Apple silicon and the T6050/T8140 sleep work in aurora-silicon/linux: macOS traces of the sleep commit, the radio and SD reader handling, and the AP GPIO restore order." },
+    { "who": "DJ (DjDeveloperr, Diljit Singh)", "how": "Suspend-to-RAM groundwork on Apple silicon and the T6050/T8140 sleep work in aurora-silicon/linux: macOS traces of the sleep commit, the radio and SD reader handling, and the AP GPIO restore order. He also wrote the M2 Pro series that landed in Aurora (linux#3999) and the audio clock fix (linux#4200)." },
     { "who": "Naeem Malik (malik-na)", "how": "S2R research on the M1 (m1-power-lab), the answer that iBoot arms the wake path for a raw image, and the brcmfmac D3 fixes now in linux-aurora." },
     { "who": "nekolyanich", "how": "Native S2R on the M2 Pro J416s and detailed answers on issue #5: the apcie re-init at the wake, the PCIe resume order, ps_sep, RVBAR locking. Also the J416s comparison of the post-wake state with macOS's (MEPS, PMU 0x200/0x1300, 0x2505, rail VR3l) and the finding that the DCP firmware must be restarted after the cut." },
     { "who": "František Balázsy (fbalazsy)", "how": "The T6040 AP GPIO restore order (each pin's config, then its input enable, the lock last) that Aura's wake path uses, and the warning about an interrupt storm from a reset GPIO block." },
-    { "who": "muness", "how": "The PMP tunable headroom in m1n1 and Aura (aurora-silicon/m1n1#63, aura#268); our daily boot.bin is that build." },
+    { "who": "muness", "how": "The PMP tunable headroom in m1n1 and Aura (aurora-silicon/m1n1#63, aura#268). The lead that an audio clock was what stopped the desktop from sleeping, and the M2 Max tests alongside ours." },
     { "who": "Erik Bourget, Jens Axboe, Ryan Murray and the other aurora-silicon authors", "how": "The T6050 sleep driver, pcie-apple's sleep paths, macsmc's sleep policy, i2c-pasemi runtime PM and the M4 Pro (T6040) sleep PR in aurora-silicon/linux, which we read and borrow from." },
+    { "who": "Lucas Lima (lucasvllima)", "how": "Tested our GPU and display fixes on an M2 MacBook Pro (J493) and found a dry-run bug in the GPU one." },
     { "who": "Asahi Linux", "how": "m1n1, the hypervisor we traced macOS with, and the drivers everything here builds on." }
   ]
 }
